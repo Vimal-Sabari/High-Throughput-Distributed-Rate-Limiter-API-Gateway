@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -28,9 +29,12 @@ func run() int {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 
 	echo := makeEchoHandler(*addr)
+	var healthy atomic.Bool
+	healthy.Store(true)
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/healthz", handleHealthz)
+	mux.HandleFunc("/healthz", makeHealthzHandler(&healthy))
+	mux.HandleFunc("/admin/health", makeAdminHealthHandler(&healthy))
 	mux.HandleFunc("/echo", echo)
 	mux.HandleFunc("/status", handleStatus)
 	mux.HandleFunc("/slow", handleSlow)
@@ -75,10 +79,41 @@ func run() int {
 	}
 }
 
-func handleHealthz(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte(`{"status":"ok"}`))
+func makeHealthzHandler(healthy *atomic.Bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if !healthy.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"status":"down"}`))
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
+	}
+}
+
+func makeAdminHealthHandler(healthy *atomic.Bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			_, _ = w.Write([]byte(`{"error":"method not allowed; use POST"}`))
+			return
+		}
+		switch r.URL.Query().Get("status") {
+		case "up":
+			healthy.Store(true)
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"status":"up"}`))
+		case "down":
+			healthy.Store(false)
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"status":"down"}`))
+		default:
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"invalid status; expected up or down"}`))
+		}
+	}
 }
 
 func makeEchoHandler(addr string) http.HandlerFunc {

@@ -7,19 +7,17 @@ import (
 	"strings"
 )
 
-// Instance represents a single validated backend endpoint.
-type Instance struct {
-	URL *url.URL
-}
-
-// Pool is an immutable named group of backend instances.
+// Pool is an immutable named group of backend instances with a round-robin balancer
+// and active health-check configuration.
 type Pool struct {
-	Name      string
-	Instances []Instance
+	Name        string
+	Instances   []*Instance
+	HealthCheck HealthCheckConfig
+	balancer    *Balancer
 }
 
-// NewPool validates pool name and instance URLs and constructs an immutable Pool.
-func NewPool(name string, rawURLs []string) (*Pool, error) {
+// NewPool validates pool name and instance URLs and constructs a Pool with round-robin balancing.
+func NewPool(name string, rawURLs []string, hc HealthCheckConfig) (*Pool, error) {
 	var errs []error
 
 	if strings.TrimSpace(name) == "" {
@@ -29,7 +27,7 @@ func NewPool(name string, rawURLs []string) (*Pool, error) {
 		errs = append(errs, fmt.Errorf("pool %q: must have at least 1 instance", name))
 	}
 
-	instances := make([]Instance, 0, len(rawURLs))
+	instances := make([]*Instance, 0, len(rawURLs))
 	seen := make(map[string]struct{}, len(rawURLs))
 
 	for i, raw := range rawURLs {
@@ -39,13 +37,13 @@ func NewPool(name string, rawURLs []string) (*Pool, error) {
 			continue
 		}
 
-		canonical := canonicalURLKey(u)
+		canonical := CanonicalURLKey(u)
 		if _, exists := seen[canonical]; exists {
 			errs = append(errs, fmt.Errorf("pool %q instance[%d]: duplicate instance url %q", name, i, raw))
 			continue
 		}
 		seen[canonical] = struct{}{}
-		instances = append(instances, Instance{URL: u})
+		instances = append(instances, NewInstance(u))
 	}
 
 	if len(errs) > 0 {
@@ -53,21 +51,22 @@ func NewPool(name string, rawURLs []string) (*Pool, error) {
 	}
 
 	return &Pool{
-		Name:      name,
-		Instances: instances,
+		Name:        name,
+		Instances:   instances,
+		HealthCheck: hc,
+		balancer:    NewBalancer(instances),
 	}, nil
 }
 
-// First returns the first configured instance URL in the pool.
-// Temporary Module 03 behavior: load balancing and health checks are deferred to a later module,
-// so requests targeting this pool always route to Instances[0].
-func (p *Pool) First() *url.URL {
-	if p == nil || len(p.Instances) == 0 {
+// Pick returns the next healthy instance in round-robin order, or nil if all instances are unhealthy.
+func (p *Pool) Pick() *Instance {
+	if p == nil || p.balancer == nil {
 		return nil
 	}
-	return p.Instances[0].URL
+	return p.balancer.Pick()
 }
 
-func canonicalURLKey(u *url.URL) string {
+// CanonicalURLKey returns a lowercase scheme+host identifier for deduplication and health carryover.
+func CanonicalURLKey(u *url.URL) string {
 	return strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host)
 }

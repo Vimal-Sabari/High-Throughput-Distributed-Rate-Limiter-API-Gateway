@@ -6,26 +6,31 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"sync"
 
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/config"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/proxy"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/router"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/server"
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/upstream"
 )
 
 // App represents the runnable gateway application and its explicit dependencies.
 type App struct {
-	cfg      config.Config
-	logger   *slog.Logger
-	router   *router.Router
-	server   *server.Server
-	reloadMu sync.Mutex
+	cfg         config.Config
+	logger      *slog.Logger
+	router      *router.Router
+	server      *server.Server
+	transport   *http.Transport
+	checkerOpts []upstream.CheckerOption
+	reloadMu    sync.Mutex
+	closed      bool
 }
 
-// New loads and validates the initial routes snapshot and wires the shared transport,
-// proxy, router, middleware, and HTTP server.
-func New(cfg config.Config, logger *slog.Logger) (*App, error) {
+// New loads and validates the initial routes snapshot, starts active health checkers,
+// and wires the shared transport, proxy, router, middleware, and HTTP server.
+func New(cfg config.Config, logger *slog.Logger, checkerOpts ...upstream.CheckerOption) (*App, error) {
 	if logger == nil {
 		// Fall back to a no-op logger rather than using a global or panicking.
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -35,7 +40,7 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 	if err != nil {
 		return nil, fmt.Errorf("app: load routes: %w", err)
 	}
-	initialSnap, err := router.BuildSnapshot(routesCfg)
+	initialSnap, err := router.BuildSnapshotWithOptions(routesCfg, nil, logger, checkerOpts...)
 	if err != nil {
 		return nil, fmt.Errorf("app: validate routes: %w", err)
 	}
@@ -48,19 +53,26 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 		return nil, fmt.Errorf("app: create reverse proxy: %w", err)
 	}
 
+	initialSnap.StartCheckers()
+
 	rt := router.New(initialSnap, reverseProxy)
 	srv := server.New(cfg.Server, rt, transport, logger)
 
 	return &App{
-		cfg:    cfg,
-		logger: logger,
-		router: rt,
-		server: srv,
+		cfg:         cfg,
+		logger:      logger,
+		router:      rt,
+		server:      srv,
+		transport:   transport,
+		checkerOpts: checkerOpts,
 	}, nil
 }
 
-// Run starts the HTTP server, waits for ctx cancellation, and gracefully shuts down.
+// Run starts the HTTP server, waits for ctx cancellation, gracefully drains traffic,
+// and stops all active health checkers before returning.
 func (a *App) Run(ctx context.Context) error {
+	defer a.Close()
+
 	snap := a.router.Snapshot()
 	a.logger.Info(
 		"starting",
@@ -79,12 +91,32 @@ func (a *App) Run(ctx context.Context) error {
 	return nil
 }
 
+// Close stops all active health-check goroutines and waits for them to exit.
+func (a *App) Close() {
+	a.reloadMu.Lock()
+	defer a.reloadMu.Unlock()
+	if a.closed {
+		return
+	}
+	a.closed = true
+	if snap := a.router.Snapshot(); snap != nil {
+		snap.StopCheckers()
+	}
+	if a.transport != nil {
+		a.transport.CloseIdleConnections()
+	}
+}
+
 // Reload reads, decodes, validates, and compiles the routes file into a new Snapshot,
-// atomically swapping it into the router on success. On any error, the previous Snapshot
-// remains active, the error is logged, and traffic continues uninterrupted.
+// carrying over instance health state, starting new checkers, swapping atomically,
+// and stopping old checkers. On any error, nothing starts or stops.
 func (a *App) Reload(ctx context.Context) error {
 	a.reloadMu.Lock()
 	defer a.reloadMu.Unlock()
+
+	if a.closed {
+		return nil
+	}
 
 	routesCfg, err := config.LoadRoutesFile(a.cfg.RoutesFile)
 	if err != nil {
@@ -97,7 +129,8 @@ func (a *App) Reload(ctx context.Context) error {
 		return fmt.Errorf("reload routes: %w", err)
 	}
 
-	newSnap, err := router.BuildSnapshot(routesCfg)
+	oldSnap := a.router.Snapshot()
+	newSnap, err := router.BuildSnapshotWithOptions(routesCfg, oldSnap, a.logger, a.checkerOpts...)
 	if err != nil {
 		a.logger.ErrorContext(
 			ctx,
@@ -108,7 +141,10 @@ func (a *App) Reload(ctx context.Context) error {
 		return fmt.Errorf("reload routes: %w", err)
 	}
 
+	newSnap.StartCheckers()
 	a.router.Swap(newSnap)
+	oldSnap.StopCheckers()
+
 	a.logger.InfoContext(
 		ctx,
 		"routes reloaded",

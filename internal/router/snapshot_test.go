@@ -80,8 +80,8 @@ func TestRouterInFlightKeepsOriginalSnapshotAndConcurrentSwap(t *testing.T) {
 			close(inNext)
 			<-releaseNext
 			mAfter, _ := router.FromContext(r.Context())
-			if mAfter.Pool.First().String() != "http://localhost:9001" {
-				t.Errorf("in-flight target changed to %s", mAfter.Pool.First().String())
+			if inst := mAfter.Pool.Pick(); inst == nil || inst.URL.String() != "http://localhost:9001" {
+				t.Errorf("in-flight target changed to %v", inst)
 			}
 		}
 		w.WriteHeader(http.StatusOK)

@@ -54,24 +54,40 @@ func TestParseInstanceURL(t *testing.T) {
 }
 
 func TestNewPool(t *testing.T) {
-	t.Run("valid pool selects first instance", func(t *testing.T) {
-		p, err := upstream.NewPool("users", []string{"http://localhost:9001", "http://localhost:9002"})
+	t.Run("valid pool initializes optimistic healthy instances", func(t *testing.T) {
+		p, err := upstream.NewPool(
+			"users",
+			[]string{"http://localhost:9001", "http://localhost:9002"},
+			upstream.DefaultHealthCheckConfig(),
+		)
 		if err != nil {
 			t.Fatalf("NewPool unexpected error: %v", err)
-		}
-		if p.First().String() != "http://localhost:9001" {
-			t.Fatalf("First() = %q, want http://localhost:9001", p.First().String())
 		}
 		if len(p.Instances) != 2 {
 			t.Fatalf("len(Instances) = %d, want 2", len(p.Instances))
 		}
+		for i, inst := range p.Instances {
+			if !inst.IsHealthy() {
+				t.Fatalf("instance[%d] expected initial optimistic healthy=true", i)
+			}
+		}
+		if p.Pick().URL.String() != "http://localhost:9001" {
+			t.Fatalf("first Pick() = %q, want http://localhost:9001", p.Pick().URL.String())
+		}
+		if p.Pick().URL.String() != "http://localhost:9002" {
+			t.Fatalf("second Pick() = %q, want http://localhost:9002", p.Pick().URL.String())
+		}
 	})
 
 	t.Run("rejects empty name empty instances and duplicates together", func(t *testing.T) {
-		if _, err := upstream.NewPool("", nil); err == nil {
+		if _, err := upstream.NewPool("", nil, upstream.DefaultHealthCheckConfig()); err == nil {
 			t.Fatal("expected error for empty pool name and 0 instances")
 		}
-		_, err := upstream.NewPool("users", []string{"http://localhost:9001", "HTTP://LOCALHOST:9001"})
+		_, err := upstream.NewPool(
+			"users",
+			[]string{"http://localhost:9001", "HTTP://LOCALHOST:9001"},
+			upstream.DefaultHealthCheckConfig(),
+		)
 		if err == nil || !strings.Contains(err.Error(), "duplicate") {
 			t.Fatalf("expected duplicate error, got %v", err)
 		}

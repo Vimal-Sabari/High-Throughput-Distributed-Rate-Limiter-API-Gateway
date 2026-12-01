@@ -9,14 +9,17 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/app"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/config"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/logging"
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/upstream"
 )
 
 type syncBuffer struct {
@@ -183,10 +186,11 @@ func TestAppReloadAndConcurrency(t *testing.T) {
 	cfg := baseAppConfig(routesPath)
 	logger, _ := logging.New(cfg.Log, &logBuf)
 
-	application, err := app.New(cfg, logger)
+	application, err := app.New(cfg, logger, upstream.WithMaxStartJitter(0))
 	if err != nil {
 		t.Fatalf("app.New unexpected error: %v", err)
 	}
+	defer application.Close()
 
 	gw := httptest.NewServer(application.Router())
 	defer gw.Close()
@@ -277,4 +281,300 @@ func TestAppReloadAndConcurrency(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+func waitForCondition(t *testing.T, timeout time.Duration, cond func() bool, msg string) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("timed out after %v: %s", timeout, msg)
+}
+
+func TestAppReloadCarriesHealthAndStopsOldCheckers(t *testing.T) {
+	var downProbes atomic.Int64
+	downBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" {
+			downProbes.Add(1)
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte("down"))
+	}))
+	defer downBackend.Close()
+
+	upBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		_, _ = w.Write([]byte("up"))
+	}))
+	defer upBackend.Close()
+
+	strPtr := func(s string) *string { return &s }
+	intPtr := func(i int) *int { return &i }
+	hc := &config.HealthCheckConfig{
+		Path:               strPtr("/healthz"),
+		Interval:           strPtr("40ms"),
+		Timeout:            strPtr("20ms"),
+		UnhealthyThreshold: intPtr(2),
+		HealthyThreshold:   intPtr(2),
+	}
+
+	routesPath := filepath.Join(t.TempDir(), "routes.json")
+	writeRoutesJSON(t, routesPath, config.RoutesConfig{
+		Pools: []config.PoolConfig{
+			{
+				Name: "svc",
+				Instances: []config.InstanceConfig{
+					{URL: downBackend.URL},
+					{URL: upBackend.URL},
+				},
+				HealthCheck: hc,
+			},
+		},
+		Routes: []config.RouteConfig{
+			{ID: "svc", PathPrefix: "/svc", Pool: "svc"},
+		},
+	})
+
+	var logBuf syncBuffer
+	cfg := baseAppConfig(routesPath)
+	logger, _ := logging.New(cfg.Log, &logBuf)
+
+	application, err := app.New(cfg, logger, upstream.WithMaxStartJitter(0))
+	if err != nil {
+		t.Fatalf("app.New error: %v", err)
+	}
+	defer application.Close()
+
+	waitForCondition(t, 2*time.Second, func() bool {
+		return !application.Router().Snapshot().Pools["svc"].Instances[0].IsHealthy()
+	}, "downBackend marked unhealthy")
+
+	// Reload keeping downBackend and upBackend in the same pool: downBackend must stay unhealthy.
+	writeRoutesJSON(t, routesPath, config.RoutesConfig{
+		Pools: []config.PoolConfig{
+			{
+				Name: "svc",
+				Instances: []config.InstanceConfig{
+					{URL: downBackend.URL},
+					{URL: upBackend.URL},
+				},
+				HealthCheck: hc,
+			},
+		},
+		Routes: []config.RouteConfig{
+			{ID: "svc-v2", PathPrefix: "/svc", Pool: "svc"},
+		},
+	})
+	if err := application.Reload(context.Background()); err != nil {
+		t.Fatalf("Reload error: %v", err)
+	}
+
+	// Carried over health state must not reset downBackend to optimistic-healthy.
+	if application.Router().Snapshot().Pools["svc"].Instances[0].IsHealthy() {
+		t.Fatal("reload reset previously unhealthy instance back to healthy")
+	}
+
+	// Remove downBackend in another reload and verify old checkers stopped probing it.
+	writeRoutesJSON(t, routesPath, config.RoutesConfig{
+		Pools: []config.PoolConfig{
+			{
+				Name:        "svc",
+				Instances:   []config.InstanceConfig{{URL: upBackend.URL}},
+				HealthCheck: hc,
+			},
+		},
+		Routes: []config.RouteConfig{
+			{ID: "svc-v3", PathPrefix: "/svc", Pool: "svc"},
+		},
+	})
+	if err := application.Reload(context.Background()); err != nil {
+		t.Fatalf("Reload removing downBackend error: %v", err)
+	}
+
+	downProbes.Store(0)
+	time.Sleep(80 * time.Millisecond)
+	if n := downProbes.Load(); n != 0 {
+		t.Fatalf("old checker continued probing removed instance (%d probes)", n)
+	}
+}
+
+func TestAppEndToEndLoadBalancingAndHealthChecks(t *testing.T) {
+	type mockNode struct {
+		srv     *httptest.Server
+		healthy atomic.Bool
+		hits    atomic.Int64
+	}
+
+	newNode := func(name string) *mockNode {
+		n := &mockNode{}
+		n.healthy.Store(true)
+		n.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/healthz" {
+				if n.healthy.Load() {
+					w.WriteHeader(http.StatusOK)
+				} else {
+					w.WriteHeader(http.StatusServiceUnavailable)
+				}
+				return
+			}
+			n.hits.Add(1)
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(name))
+		}))
+		return n
+	}
+
+	n1 := newNode("node-1")
+	defer n1.srv.Close()
+	n2 := newNode("node-2")
+	defer n2.srv.Close()
+	n3 := newNode("node-3")
+	defer n3.srv.Close()
+
+	strPtr := func(s string) *string { return &s }
+	intPtr := func(i int) *int { return &i }
+	routesPath := filepath.Join(t.TempDir(), "routes.json")
+	writeRoutesJSON(t, routesPath, config.RoutesConfig{
+		Pools: []config.PoolConfig{
+			{
+				Name: "api",
+				Instances: []config.InstanceConfig{
+					{URL: n1.srv.URL},
+					{URL: n2.srv.URL},
+					{URL: n3.srv.URL},
+				},
+				HealthCheck: &config.HealthCheckConfig{
+					Path:               strPtr("/healthz"),
+					Interval:           strPtr("40ms"),
+					Timeout:            strPtr("20ms"),
+					UnhealthyThreshold: intPtr(2),
+					HealthyThreshold:   intPtr(2),
+				},
+			},
+		},
+		Routes: []config.RouteConfig{
+			{ID: "api", PathPrefix: "/api", Pool: "api"},
+		},
+	})
+
+	runtime.GC()
+	time.Sleep(20 * time.Millisecond)
+	baselineGoroutines := runtime.NumGoroutine()
+
+	var logBuf syncBuffer
+	cfg := baseAppConfig(routesPath)
+	l, _ := logging.New(cfg.Log, &logBuf)
+	application, err := app.New(cfg, l, upstream.WithMaxStartJitter(0))
+	if err != nil {
+		t.Fatalf("app.New error: %v", err)
+	}
+	defer application.Close()
+
+	gw := httptest.NewServer(application.Router())
+	defer gw.Close()
+
+	// 1. Traffic spreads evenly across 3 healthy instances.
+	for i := 0; i < 30; i++ {
+		resp, err := gw.Client().Get(gw.URL + "/api/echo")
+		if err != nil {
+			t.Fatalf("Get error: %v", err)
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+	}
+	if n1.hits.Load() != 10 || n2.hits.Load() != 10 || n3.hits.Load() != 10 {
+		t.Fatalf("expected 10/10/10 spread, got %d/%d/%d", n1.hits.Load(), n2.hits.Load(), n3.hits.Load())
+	}
+
+	// 2. Take node-2 down: removed within interval*unhealthy_threshold + tolerance, zero 5xx after removal.
+	n2.healthy.Store(false)
+	pool := application.Router().Snapshot().Pools["api"]
+	waitForCondition(t, 500*time.Millisecond, func() bool {
+		return !pool.Instances[1].IsHealthy()
+	}, "node-2 removed from rotation")
+
+	n1.hits.Store(0)
+	n2.hits.Store(0)
+	n3.hits.Store(0)
+	for i := 0; i < 40; i++ {
+		resp, err := gw.Client().Get(gw.URL + "/api/echo")
+		if err != nil {
+			t.Fatalf("Get error: %v", err)
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("expected zero 5xx after unhealthy removal, got %d", resp.StatusCode)
+		}
+	}
+	if n2.hits.Load() != 0 {
+		t.Fatalf("unhealthy node-2 received %d requests, want 0", n2.hits.Load())
+	}
+	if n1.hits.Load() == 0 || n3.hits.Load() == 0 || n1.hits.Load()+n3.hits.Load() != 40 {
+		t.Fatalf("expected all 40 requests on healthy nodes, got %d/%d", n1.hits.Load(), n3.hits.Load())
+	}
+
+	// 3. Bring node-2 back: rejoins rotation.
+	n2.healthy.Store(true)
+	waitForCondition(t, 500*time.Millisecond, func() bool {
+		return pool.Instances[1].IsHealthy()
+	}, "node-2 rejoined rotation")
+
+	n1.hits.Store(0)
+	n2.hits.Store(0)
+	n3.hits.Store(0)
+	for i := 0; i < 30; i++ {
+		resp, err := gw.Client().Get(gw.URL + "/api/echo")
+		if err != nil {
+			t.Fatalf("Get error: %v", err)
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}
+	if n2.hits.Load() == 0 {
+		t.Fatal("recovered node-2 did not rejoin rotation")
+	}
+
+	// 4. All down -> 503 with Retry-After: 1.
+	n1.healthy.Store(false)
+	n2.healthy.Store(false)
+	n3.healthy.Store(false)
+	waitForCondition(t, 500*time.Millisecond, func() bool {
+		return !pool.Instances[0].IsHealthy() && !pool.Instances[1].IsHealthy() && !pool.Instances[2].IsHealthy()
+	}, "all instances unhealthy")
+
+	resp, err := gw.Client().Get(gw.URL + "/api/echo")
+	if err != nil {
+		t.Fatalf("Get error: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503", resp.StatusCode)
+	}
+	if resp.Header.Get("Retry-After") != "1" {
+		t.Fatalf("Retry-After = %q, want 1", resp.Header.Get("Retry-After"))
+	}
+	if !strings.Contains(string(body), "no_healthy_upstream") {
+		t.Fatalf("unexpected 503 body: %s", body)
+	}
+
+	gw.CloseClientConnections()
+	gw.Close()
+	application.Close()
+
+	waitForCondition(t, 2*time.Second, func() bool {
+		return runtime.NumGoroutine() <= baselineGoroutines+2
+	}, "checkers and servers leaked goroutines")
 }

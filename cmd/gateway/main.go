@@ -40,6 +40,7 @@ func run() int {
 		logger.Error("failed to initialize application", slog.Any("error", err))
 		return 1
 	}
+	defer application.Close()
 
 	stopReload := startReloadListener(ctx, application)
 	defer stopReload()

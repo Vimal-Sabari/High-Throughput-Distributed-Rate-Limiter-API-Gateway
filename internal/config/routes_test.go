@@ -5,8 +5,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/config"
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/upstream"
 )
 
 func TestLoadRoutesFile(t *testing.T) {
@@ -258,6 +260,163 @@ func TestValidateRoutesConfig(t *testing.T) {
 			for _, sub := range tc.wantSubstrs {
 				if !strings.Contains(msg, sub) {
 					t.Errorf("error %q missing %q", msg, sub)
+				}
+			}
+		})
+	}
+}
+
+func TestHealthCheckDecodeAndValidation(t *testing.T) {
+	t.Run("omitted health_check uses defaults and enabled=true", func(t *testing.T) {
+		res, err := config.ResolveHealthCheck(nil)
+		if err != nil {
+			t.Fatalf("ResolveHealthCheck(nil) error: %v", err)
+		}
+		if res != upstream.DefaultHealthCheckConfig() {
+			t.Fatalf("got %+v, want %+v", res, upstream.DefaultHealthCheckConfig())
+		}
+	})
+
+	t.Run("health_check object without enabled defaults enabled=true", func(t *testing.T) {
+		cfg, err := config.DecodeRoutes(strings.NewReader(`{
+  "pools": [{
+    "name": "users",
+    "instances": [{"url": "http://localhost:9001"}],
+    "health_check": {"path": "/ready", "interval": "10s", "timeout": "3s", "unhealthy_threshold": 4, "healthy_threshold": 1}
+  }],
+  "routes": []
+}`))
+		if err != nil {
+			t.Fatalf("DecodeRoutes error: %v", err)
+		}
+		res, err := config.ResolveHealthCheck(cfg.Pools[0].HealthCheck)
+		if err != nil {
+			t.Fatalf("ResolveHealthCheck error: %v", err)
+		}
+		if !res.Enabled || res.Path != "/ready" || res.Interval != 10*time.Second || res.Timeout != 3*time.Second || res.UnhealthyThreshold != 4 || res.HealthyThreshold != 1 {
+			t.Fatalf("unexpected resolved health_check: %+v", res)
+		}
+	})
+
+	t.Run("enabled=false disables health check", func(t *testing.T) {
+		cfg, err := config.DecodeRoutes(strings.NewReader(`{
+  "pools": [{
+    "name": "users",
+    "instances": [{"url": "http://localhost:9001"}],
+    "health_check": {"enabled": false}
+  }],
+  "routes": []
+}`))
+		if err != nil {
+			t.Fatalf("DecodeRoutes error: %v", err)
+		}
+		res, err := config.ResolveHealthCheck(cfg.Pools[0].HealthCheck)
+		if err != nil {
+			t.Fatalf("ResolveHealthCheck error: %v", err)
+		}
+		if res.Enabled {
+			t.Fatal("expected Enabled=false")
+		}
+	})
+
+	t.Run("unknown field inside health_check rejected", func(t *testing.T) {
+		_, err := config.DecodeRoutes(strings.NewReader(`{
+  "pools": [{
+    "name": "users",
+    "instances": [{"url": "http://localhost:9001"}],
+    "health_check": {"unknown_key": 1}
+  }],
+  "routes": []
+}`))
+		if err == nil {
+			t.Fatal("expected error for unknown field in health_check")
+		}
+	})
+
+	strPtr := func(s string) *string { return &s }
+	intPtr := func(i int) *int { return &i }
+
+	badCases := []struct {
+		name        string
+		hc          *config.HealthCheckConfig
+		wantSubstrs []string
+	}{
+		{
+			name:        "bad path without leading slash",
+			hc:          &config.HealthCheckConfig{Path: strPtr("healthz")},
+			wantSubstrs: []string{"path"},
+		},
+		{
+			name:        "zero interval",
+			hc:          &config.HealthCheckConfig{Interval: strPtr("0s")},
+			wantSubstrs: []string{"interval"},
+		},
+		{
+			name:        "negative interval",
+			hc:          &config.HealthCheckConfig{Interval: strPtr("-5s")},
+			wantSubstrs: []string{"interval"},
+		},
+		{
+			name:        "invalid interval syntax",
+			hc:          &config.HealthCheckConfig{Interval: strPtr("soon")},
+			wantSubstrs: []string{"interval"},
+		},
+		{
+			name:        "zero timeout",
+			hc:          &config.HealthCheckConfig{Timeout: strPtr("0s")},
+			wantSubstrs: []string{"timeout"},
+		},
+		{
+			name:        "timeout equal to interval",
+			hc:          &config.HealthCheckConfig{Interval: strPtr("5s"), Timeout: strPtr("5s")},
+			wantSubstrs: []string{"timeout", "interval"},
+		},
+		{
+			name:        "timeout greater than interval",
+			hc:          &config.HealthCheckConfig{Interval: strPtr("2s"), Timeout: strPtr("3s")},
+			wantSubstrs: []string{"timeout", "interval"},
+		},
+		{
+			name:        "unhealthy_threshold below 1",
+			hc:          &config.HealthCheckConfig{UnhealthyThreshold: intPtr(0)},
+			wantSubstrs: []string{"unhealthy_threshold"},
+		},
+		{
+			name:        "healthy_threshold below 1",
+			hc:          &config.HealthCheckConfig{HealthyThreshold: intPtr(-1)},
+			wantSubstrs: []string{"healthy_threshold"},
+		},
+		{
+			name: "multiple health_check errors aggregated",
+			hc: &config.HealthCheckConfig{
+				Path:               strPtr("bad"),
+				Interval:           strPtr("0s"),
+				Timeout:            strPtr("-1s"),
+				UnhealthyThreshold: intPtr(0),
+				HealthyThreshold:   intPtr(0),
+			},
+			wantSubstrs: []string{"path", "interval", "timeout", "unhealthy_threshold", "healthy_threshold"},
+		},
+	}
+
+	for _, tc := range badCases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := config.RoutesConfig{
+				Pools: []config.PoolConfig{
+					{
+						Name:        "users",
+						Instances:   []config.InstanceConfig{{URL: "http://localhost:9001"}},
+						HealthCheck: tc.hc,
+					},
+				},
+			}
+			err := config.Validate(cfg)
+			if err == nil {
+				t.Fatal("Validate() expected error, got nil")
+			}
+			for _, sub := range tc.wantSubstrs {
+				if !strings.Contains(err.Error(), sub) {
+					t.Errorf("error %q missing %q", err.Error(), sub)
 				}
 			}
 		})

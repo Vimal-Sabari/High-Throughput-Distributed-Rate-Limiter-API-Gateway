@@ -4,8 +4,17 @@
       "name": "users",
       "instances": [
         { "url": "http://localhost:9001" },
+        { "url": "http://localhost:9002" },
         { "url": "http://localhost:9003" }
-      ]
+      ],
+      "health_check": {
+        "enabled": true,
+        "path": "/healthz",
+        "interval": "5s",
+        "timeout": "2s",
+        "unhealthy_threshold": 3,
+        "healthy_threshold": 2
+      }
     },
     {
       "name": "orders",

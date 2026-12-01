@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/upstream"
 )
@@ -17,10 +18,22 @@ type InstanceConfig struct {
 	URL string `json:"url"`
 }
 
+// HealthCheckConfig describes optional active health-check settings for a pool.
+// Pointer fields distinguish omitted keys (which receive defaults) from explicit zero values.
+type HealthCheckConfig struct {
+	Enabled            *bool   `json:"enabled,omitempty"`
+	Path               *string `json:"path,omitempty"`
+	Interval           *string `json:"interval,omitempty"`
+	Timeout            *string `json:"timeout,omitempty"`
+	UnhealthyThreshold *int    `json:"unhealthy_threshold,omitempty"`
+	HealthyThreshold   *int    `json:"healthy_threshold,omitempty"`
+}
+
 // PoolConfig describes a named pool of backend instances.
 type PoolConfig struct {
-	Name      string           `json:"name"`
-	Instances []InstanceConfig `json:"instances"`
+	Name        string             `json:"name"`
+	Instances   []InstanceConfig   `json:"instances"`
+	HealthCheck *HealthCheckConfig `json:"health_check,omitempty"`
 }
 
 // RouteConfig describes a single host/path-prefix routing rule targeting a pool.
@@ -74,12 +87,84 @@ func DecodeRoutes(r io.Reader) (RoutesConfig, error) {
 	return cfg, nil
 }
 
+// ResolveHealthCheck applies defaults for omitted health_check fields and validates all constraints.
+func ResolveHealthCheck(hc *HealthCheckConfig) (upstream.HealthCheckConfig, error) {
+	res := upstream.DefaultHealthCheckConfig()
+	if hc == nil {
+		return res, nil
+	}
+
+	var errs []error
+
+	if hc.Enabled != nil {
+		res.Enabled = *hc.Enabled
+	}
+
+	if hc.Path != nil {
+		res.Path = *hc.Path
+	}
+	if !strings.HasPrefix(res.Path, "/") || strings.ContainsAny(res.Path, " \t\r\n") {
+		errs = append(errs, fmt.Errorf("path %q must start with \"/\"", res.Path))
+	}
+
+	intervalValid := true
+	if hc.Interval != nil {
+		d, err := time.ParseDuration(*hc.Interval)
+		if err != nil {
+			intervalValid = false
+			errs = append(errs, fmt.Errorf("interval %q: invalid duration: %w", *hc.Interval, err))
+		} else if d <= 0 {
+			intervalValid = false
+			errs = append(errs, fmt.Errorf("interval %q: must be greater than 0", *hc.Interval))
+		} else {
+			res.Interval = d
+		}
+	}
+
+	timeoutValid := true
+	if hc.Timeout != nil {
+		d, err := time.ParseDuration(*hc.Timeout)
+		if err != nil {
+			timeoutValid = false
+			errs = append(errs, fmt.Errorf("timeout %q: invalid duration: %w", *hc.Timeout, err))
+		} else if d <= 0 {
+			timeoutValid = false
+			errs = append(errs, fmt.Errorf("timeout %q: must be greater than 0", *hc.Timeout))
+		} else {
+			res.Timeout = d
+		}
+	}
+
+	if intervalValid && timeoutValid && res.Timeout >= res.Interval {
+		errs = append(errs, fmt.Errorf("timeout (%s) must be less than interval (%s)", res.Timeout, res.Interval))
+	}
+
+	if hc.UnhealthyThreshold != nil {
+		res.UnhealthyThreshold = *hc.UnhealthyThreshold
+	}
+	if res.UnhealthyThreshold < 1 {
+		errs = append(errs, fmt.Errorf("unhealthy_threshold (%d) must be >= 1", res.UnhealthyThreshold))
+	}
+
+	if hc.HealthyThreshold != nil {
+		res.HealthyThreshold = *hc.HealthyThreshold
+	}
+	if res.HealthyThreshold < 1 {
+		errs = append(errs, fmt.Errorf("healthy_threshold (%d) must be >= 1", res.HealthyThreshold))
+	}
+
+	if len(errs) > 0 {
+		return upstream.HealthCheckConfig{}, errors.Join(errs...)
+	}
+	return res, nil
+}
+
 type routeConflictKey struct {
 	host       string
 	pathPrefix string
 }
 
-// Validate checks all pools, instances, and routes in cfg and returns every problem joined together.
+// Validate checks all pools, instances, health checks, and routes in cfg and returns every problem joined together.
 func Validate(cfg RoutesConfig) error {
 	var errs []error
 
@@ -94,6 +179,10 @@ func Validate(cfg RoutesConfig) error {
 				errs = append(errs, fmt.Errorf("pool %q: duplicate pool name", pool.Name))
 			}
 			poolNames[pool.Name] = struct{}{}
+		}
+
+		if _, err := ResolveHealthCheck(pool.HealthCheck); err != nil {
+			errs = append(errs, fmt.Errorf("pool %q health_check: %w", poolLabel, err))
 		}
 
 		if len(pool.Instances) == 0 {

@@ -517,3 +517,64 @@ func TestProxyTwoRoutesAndCleanedPath(t *testing.T) {
 		t.Fatalf("ordersBackend received path %q, want cleaned /orders/42", ordersPath)
 	}
 }
+
+func TestProxyNoHealthyUpstreamReturns503(t *testing.T) {
+	var logBuf bytes.Buffer
+	logger, err := logging.New(config.LogConfig{Level: "warn", Format: "json"}, &logBuf)
+	if err != nil {
+		t.Fatalf("logging.New() error: %v", err)
+	}
+	tr := proxy.NewTransport(config.ProxyConfig{
+		DialTimeout:           1 * time.Second,
+		TLSHandshakeTimeout:   2 * time.Second,
+		ResponseHeaderTimeout: 2 * time.Second,
+		IdleConnTimeout:       10 * time.Second,
+		MaxIdleConns:          16,
+		MaxIdleConnsPerHost:   8,
+	})
+	defer tr.CloseIdleConnections()
+
+	p, err := proxy.New(2*time.Second, tr, logger)
+	if err != nil {
+		t.Fatalf("proxy.New() error: %v", err)
+	}
+
+	snap, err := router.BuildSnapshot(config.RoutesConfig{
+		Pools: []config.PoolConfig{
+			{Name: "users", Instances: []config.InstanceConfig{{URL: "http://127.0.0.1:9001"}}},
+		},
+		Routes: []config.RouteConfig{
+			{ID: "users-route", PathPrefix: "/users", Pool: "users"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("BuildSnapshot error: %v", err)
+	}
+	snap.Pools["users"].Instances[0].SetHealthy(false)
+
+	rt := router.New(snap, p)
+	gw := httptest.NewServer(middleware.Recover(logger)(middleware.RequestID()(middleware.AccessLog(logger)(rt))))
+	defer gw.Close()
+
+	resp, err := gw.Client().Get(gw.URL + "/users/123")
+	if err != nil {
+		t.Fatalf("Get error: %v", err)
+	}
+	defer resp.Body.Close()
+
+	bodyBytes, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503 (body: %s)", resp.StatusCode, bodyBytes)
+	}
+	if resp.Header.Get("Retry-After") != "1" {
+		t.Fatalf("Retry-After = %q, want 1", resp.Header.Get("Retry-After"))
+	}
+
+	var errJSON map[string]string
+	if err := json.Unmarshal(bodyBytes, &errJSON); err != nil {
+		t.Fatalf("invalid JSON response: %v", err)
+	}
+	if errJSON["error"] != "no_healthy_upstream" || errJSON["request_id"] == "" {
+		t.Fatalf("unexpected 503 payload: %+v", errJSON)
+	}
+}

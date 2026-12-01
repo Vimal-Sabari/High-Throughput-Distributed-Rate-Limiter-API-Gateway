@@ -2,11 +2,11 @@
 
 A Go-based distributed API gateway and rate limiter designed to enforce consistent per-client traffic policies across multiple gateway replicas backed by Redis, with explicit failure-handling semantics, circuit breaking, load shedding, and observability.
 
-> **Current status (Module 03):** Dynamic JSON-driven routing and upstream pool management with deterministic matching, `path.Clean` path normalization, `atomic.Pointer` route snapshots, and `SIGHUP` hot reload (on POSIX systems). Pools always route to their **first** configured instance; load balancing, active health checks, rate limiting, Redis, circuit breakers, and metrics remain planned.
+> **Current status (Module 04):** Lock-free round-robin load balancing across healthy instances and bounded, hysteresis-based active HTTP health checking with health-state carryover on `SIGHUP` reloads. Circuit breakers, retries, passive failure detection, rate limiting, Redis, and metrics remain planned.
 
 ## Prerequisites
 
-- Go 1.25+ (minimum directive 1.22; standard library only in Modules 01–03)
+- Go 1.25+ (minimum directive 1.22; standard library only in Modules 01–04)
 - `make` (optional, for convenience targets)
 
 ## Quick Start
@@ -18,37 +18,34 @@ make build
 # builds bin/gateway and bin/mockbackend
 ```
 
-### Run Two Mock Backends + Gateway
+### Run Three Mock Backends + Gateway
 
-Start two mock backends in separate terminals:
+Start three mock backends in separate terminals:
 
 ```sh
 go run ./cmd/mockbackend -addr :9001
 go run ./cmd/mockbackend -addr :9002
+go run ./cmd/mockbackend -addr :9003
 ```
 
-Start the gateway using the example routes file [configs/gateway.example.json](configs/gateway.example.json):
+Start the gateway using [configs/gateway.example.json](configs/gateway.example.json):
 
 ```sh
 GATEWAY_ROUTES_FILE=configs/gateway.example.json go run ./cmd/gateway
 ```
 
-Test routing:
+Test round-robin load balancing and active health checks:
 
 ```sh
-curl -i http://localhost:8080/healthz
-curl -i http://localhost:8080/users/echo
-curl -i http://localhost:8080/orders/echo
-curl -i http://localhost:8080/unknown   # 404 {"error":"no_route","request_id":"..."}
+# Requests spread across :9001, :9002, :9003
+for i in $(seq 1 6); do curl -s http://localhost:8080/users/echo | grep -o '"addr":"[^"]*"'; done
+
+# Mark :9002 unhealthy; after interval * unhealthy_threshold + timeout it leaves rotation
+curl -X POST "http://localhost:9002/admin/health?status=down"
+
+# Bring :9002 back; after interval * healthy_threshold it rejoins rotation
+curl -X POST "http://localhost:9002/admin/health?status=up"
 ```
-
-On POSIX systems, edit the routes file and send `SIGHUP` to reload routes atomically without dropping connections:
-
-```sh
-kill -HUP <gateway-pid>
-```
-
-*(Note: Windows does not support `SIGHUP`; reload is a documented no-op on Windows.)*
 
 ### Test & Verify
 
@@ -70,8 +67,17 @@ The routes file is decoded strictly (`DisallowUnknownFields`, no trailing JSON/d
       "name": "users",
       "instances": [
         { "url": "http://localhost:9001" },
+        { "url": "http://localhost:9002" },
         { "url": "http://localhost:9003" }
-      ]
+      ],
+      "health_check": {
+        "enabled": true,
+        "path": "/healthz",
+        "interval": "5s",
+        "timeout": "2s",
+        "unhealthy_threshold": 3,
+        "healthy_threshold": 2
+      }
     },
     {
       "name": "orders",
@@ -101,12 +107,20 @@ The routes file is decoded strictly (`DisallowUnknownFields`, no trailing JSON/d
 }
 ```
 
-- **Pools**: Unique non-empty `name`, at least 1 instance, no duplicate instance URLs within a pool. Each instance `url` must be an absolute `http`/`https` URL with a host and no userinfo, path, query, or fragment.
-- **Routes**: Unique non-empty `id`, `path_prefix` starting with `/` without `..`, `//`, `?`, or `#`, optional lowercase-normalized `host` (no scheme or port), existing `pool`, and no duplicate `(host, path_prefix)` pairs.
+### Health Check Defaults & Rules
+
+| Field | Default | Validation Rule |
+| --- | --- | --- |
+| `enabled` | `true` | Boolean; `false` disables probes and keeps all instances healthy. |
+| `path` | `"/healthz"` | Must start with `"/"`. |
+| `interval` | `"5s"` | Go duration `> 0`. |
+| `timeout` | `"2s"` | Go duration `> 0` and strictly `< interval`. |
+| `unhealthy_threshold` | `3` | Integer `>= 1`. |
+| `healthy_threshold` | `2` | Integer `>= 1`. |
 
 ## Environment Configuration
 
-All settings are configured via environment variables with the `GATEWAY_` prefix. Invalid values are validated eagerly at startup and all errors are aggregated via `errors.Join`.
+All process-level settings are configured via environment variables with the `GATEWAY_` prefix. Invalid values are validated eagerly at startup and all errors are aggregated via `errors.Join`.
 
 | Environment Variable | Default | Validation / Allowed Values | Description |
 | --- | --- | --- | --- |
@@ -127,24 +141,24 @@ All settings are configured via environment variables with the `GATEWAY_` prefix
 | `GATEWAY_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` | Minimum structured log level. |
 | `GATEWAY_LOG_FORMAT` | `json` | `json`, `text` | Structured log output format (`log/slog`). |
 
-## Project Layout (Module 03)
+## Project Layout (Module 04)
 
 ```text
 .
 ├── cmd/
 │   ├── gateway/         Thin CLI entrypoint, OS signal/SIGHUP wiring, smoke & startup tests
-│   └── mockbackend/     Controllable HTTP backend (/echo, /status, /slow, /stream, /healthz)
+│   └── mockbackend/     Controllable HTTP backend (/echo, /status, /slow, /stream, /healthz, POST /admin/health)
 ├── configs/
 │   └── gateway.example.json
 ├── internal/
-│   ├── app/             Composition root, snapshot reload, and lifecycle
+│   ├── app/             Composition root, snapshot reload, checker lifecycle
 │   ├── config/          Env config + strict JSON routes loader and Validator
 │   ├── logging/         Structured slog logger factory
 │   ├── middleware/      Recover, RequestID, and AccessLog middleware
-│   ├── proxy/           ReverseProxy (per-request Rewrite), shared Transport, JSON error handler
+│   ├── proxy/           ReverseProxy (Rewrite from selected instance), shared Transport, 502/503/504 JSON
 │   ├── router/          Path cleaning, deterministic matcher, atomic.Pointer[Snapshot], context
 │   ├── server/          http.Server, /healthz mux, graceful shutdown
-│   └── upstream/        Pool, Instance, and instance URL validation (first-instance selection)
+│   └── upstream/        Instance health state, lock-free round-robin Balancer, active Checker
 ├── docs/PROGRESS.md     Module-by-module implementation tracker
 ├── ARCHITECTURE.md      System architecture and design rationale
 ├── DEVELOPMENT.md       Contributor workflow & coding standards
