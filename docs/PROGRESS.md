@@ -1,0 +1,24 @@
+# Module Progress
+
+| Module | Milestone | Status |
+| --- | --- | --- |
+| 01 | Project skeleton, env config, structured logging, signal lifecycle | Completed |
+| 02 | HTTP server, graceful drain, base middleware | Planned |
+| 03 | File-based config, policies, hot reload | Planned |
+| 04 | Routing engine and route matching | Planned |
+| 05 | Reverse proxy core and error mapping | Planned |
+| 06 | Upstream pools, active health checks, load balancing | Planned |
+| 07 | Rate-limiter interface and local algorithms | Planned |
+| 08 | Redis client, key design, TTL and eviction strategy | Planned |
+| 09 | Distributed token bucket (Redis + Lua) | Planned |
+| 10 | Distributed sliding window log (Redis + Lua) | Planned |
+| 11 | Redis health detector and fallback policies | Planned |
+| 12 | Per-instance circuit breaker and retry budgets | Planned |
+| 13 | Bounded concurrency, deadlines, and load shedding | Planned |
+| 14 | Prometheus metrics exposition | Planned |
+| 15 | Docker Compose stack, Prometheus & Grafana dashboards | Planned |
+| 16 | Profiling (`pprof`) and hot-path optimization | Planned |
+| 17 | k6 load tests and chaos / failure-injection tests | Planned |
+| 18 | Multi-replica distributed correctness integration suite | Planned |
+| 19 | Operational hardening and configuration/API reference | Planned |
+| 20 | Final benchmarking report and documentation polish | Planned |
