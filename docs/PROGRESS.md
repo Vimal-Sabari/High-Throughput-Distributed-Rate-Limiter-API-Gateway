@@ -6,7 +6,7 @@
 | 02 | HTTP server, graceful drain, base middleware, single-upstream proxy | Completed |
 | 03 | Dynamic routing, upstream pools, and atomic hot reload | Completed |
 | 04 | Round-robin load balancing and active health checks | Completed |
-| 05 | Reverse proxy core and error mapping | Planned |
+| 05 | Local token bucket rate limiter (`ratelimit`, `tokenbucket`) | Completed |
 | 06 | Upstream pools, active health checks, load balancing | Planned |
 | 07 | Rate-limiter interface and local algorithms | Planned |
 | 08 | Redis client, key design, TTL and eviction strategy | Planned |
