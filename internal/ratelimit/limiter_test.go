@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit"
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit/slidingwindow"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit/tokenbucket"
 )
 
@@ -85,6 +86,24 @@ func TestLimiterContract(t *testing.T) {
 		})
 		if err != nil {
 			t.Fatalf("tokenbucket.New error: %v", err)
+		}
+		return l, l.Close
+	})
+
+	runLimiterContractTests(t, "slidingwindow", func(t *testing.T, clk *ratelimit.FakeClock, rate int, per time.Duration, burst int) (ratelimit.Limiter, func()) {
+		t.Helper()
+		// With burst == rate == 3 and window == per / (rate/burst), wait: in contract test
+		// rate=10, per=1s, burst=3 -> after 3 requests at t=0, slidingwindow would wait 1s
+		// (not 100ms) for the oldest of 3 to expire! Notice RetryAfter returned by the limiter
+		// itself IS tested: clk.Advance(denied.RetryAfter) must admit the next request!
+		l, err := slidingwindow.New(slidingwindow.Config{
+			Limit:   burst,
+			Window:  per,
+			MaxKeys: 1024,
+			Clock:   clk,
+		})
+		if err != nil {
+			t.Fatalf("slidingwindow.New error: %v", err)
 		}
 		return l, l.Close
 	})
