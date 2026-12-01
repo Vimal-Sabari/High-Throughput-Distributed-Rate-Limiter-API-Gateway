@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -15,10 +14,40 @@ import (
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/config"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/logging"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/proxy"
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/router"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/server"
 )
 
-func TestServerHealthzAndProxy(t *testing.T) {
+func buildCatchAllHandler(t *testing.T, backendURL string, reqTimeout time.Duration, logBuf *bytes.Buffer) (http.Handler, *http.Transport) {
+	t.Helper()
+	logger, _ := logging.New(config.LogConfig{Level: "info", Format: "json"}, logBuf)
+	tr := proxy.NewTransport(config.ProxyConfig{
+		DialTimeout:           1 * time.Second,
+		TLSHandshakeTimeout:   2 * time.Second,
+		ResponseHeaderTimeout: 5 * time.Second,
+		IdleConnTimeout:       10 * time.Second,
+		MaxIdleConns:          16,
+		MaxIdleConnsPerHost:   16,
+	})
+	p, err := proxy.New(reqTimeout, tr, logger)
+	if err != nil {
+		t.Fatalf("proxy.New error: %v", err)
+	}
+	snap, err := router.BuildSnapshot(config.RoutesConfig{
+		Pools: []config.PoolConfig{
+			{Name: "default", Instances: []config.InstanceConfig{{URL: backendURL}}},
+		},
+		Routes: []config.RouteConfig{
+			{ID: "catchall", PathPrefix: "/", Pool: "default"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("BuildSnapshot error: %v", err)
+	}
+	return router.New(snap, p), tr
+}
+
+func TestServerHealthzNotShadowedAndProxy(t *testing.T) {
 	var upstreamHits atomic.Int64
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		upstreamHits.Add(1)
@@ -27,23 +56,9 @@ func TestServerHealthzAndProxy(t *testing.T) {
 	}))
 	defer backend.Close()
 
-	u, _ := url.Parse(backend.URL)
 	var logBuf bytes.Buffer
 	logger, _ := logging.New(config.LogConfig{Level: "info", Format: "json"}, &logBuf)
-
-	tr := proxy.NewTransport(config.ProxyConfig{
-		UpstreamURL:           u,
-		DialTimeout:           1 * time.Second,
-		TLSHandshakeTimeout:   2 * time.Second,
-		ResponseHeaderTimeout: 2 * time.Second,
-		IdleConnTimeout:       10 * time.Second,
-		MaxIdleConns:          16,
-		MaxIdleConnsPerHost:   16,
-	})
-	p, err := proxy.New(u, 2*time.Second, tr, logger)
-	if err != nil {
-		t.Fatalf("proxy.New error: %v", err)
-	}
+	next, tr := buildCatchAllHandler(t, backend.URL, 2*time.Second, &logBuf)
 
 	srv := server.New(config.ServerConfig{
 		ListenAddr:        "127.0.0.1:0",
@@ -53,7 +68,7 @@ func TestServerHealthzAndProxy(t *testing.T) {
 		WriteTimeout:      5 * time.Second,
 		IdleTimeout:       10 * time.Second,
 		RequestTimeout:    2 * time.Second,
-	}, p, tr, logger)
+	}, next, tr, logger)
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -79,7 +94,7 @@ func TestServerHealthzAndProxy(t *testing.T) {
 		t.Fatalf("GET /healthz = %d %q, want 200 {\"status\":\"ok\"}", resp.StatusCode, body)
 	}
 	if upstreamHits.Load() != 0 {
-		t.Fatalf("GET /healthz hit upstream %d times, want 0", upstreamHits.Load())
+		t.Fatalf("GET /healthz was shadowed and hit upstream %d times, want 0", upstreamHits.Load())
 	}
 
 	resp2, err := http.Get(baseURL + "/echo")
@@ -112,19 +127,9 @@ func TestServerGracefulShutdownInFlightAndTimeout(t *testing.T) {
 		}))
 		defer backend.Close()
 
-		u, _ := url.Parse(backend.URL)
 		var logBuf bytes.Buffer
 		logger, _ := logging.New(config.LogConfig{Level: "info", Format: "json"}, &logBuf)
-		tr := proxy.NewTransport(config.ProxyConfig{
-			UpstreamURL:           u,
-			DialTimeout:           1 * time.Second,
-			TLSHandshakeTimeout:   1 * time.Second,
-			ResponseHeaderTimeout: 2 * time.Second,
-			IdleConnTimeout:       5 * time.Second,
-			MaxIdleConns:          8,
-			MaxIdleConnsPerHost:   8,
-		})
-		p, _ := proxy.New(u, 2*time.Second, tr, logger)
+		next, tr := buildCatchAllHandler(t, backend.URL, 2*time.Second, &logBuf)
 
 		srv := server.New(config.ServerConfig{
 			ListenAddr:        "127.0.0.1:0",
@@ -134,7 +139,7 @@ func TestServerGracefulShutdownInFlightAndTimeout(t *testing.T) {
 			WriteTimeout:      5 * time.Second,
 			IdleTimeout:       10 * time.Second,
 			RequestTimeout:    2 * time.Second,
-		}, p, tr, logger)
+		}, next, tr, logger)
 
 		ln, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
@@ -197,19 +202,9 @@ func TestServerGracefulShutdownInFlightAndTimeout(t *testing.T) {
 		}))
 		defer backend.Close()
 
-		u, _ := url.Parse(backend.URL)
 		var logBuf bytes.Buffer
 		logger, _ := logging.New(config.LogConfig{Level: "info", Format: "json"}, &logBuf)
-		tr := proxy.NewTransport(config.ProxyConfig{
-			UpstreamURL:           u,
-			DialTimeout:           1 * time.Second,
-			TLSHandshakeTimeout:   1 * time.Second,
-			ResponseHeaderTimeout: 5 * time.Second,
-			IdleConnTimeout:       5 * time.Second,
-			MaxIdleConns:          8,
-			MaxIdleConnsPerHost:   8,
-		})
-		p, _ := proxy.New(u, 5*time.Second, tr, logger)
+		next, tr := buildCatchAllHandler(t, backend.URL, 5*time.Second, &logBuf)
 
 		shutdownTimeout := 100 * time.Millisecond
 		srv := server.New(config.ServerConfig{
@@ -220,7 +215,7 @@ func TestServerGracefulShutdownInFlightAndTimeout(t *testing.T) {
 			WriteTimeout:      10 * time.Second,
 			IdleTimeout:       10 * time.Second,
 			RequestTimeout:    5 * time.Second,
-		}, p, tr, logger)
+		}, next, tr, logger)
 
 		ln, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {

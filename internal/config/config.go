@@ -1,17 +1,18 @@
-// Package config loads and validates gateway configuration from environment variables.
+// Package config loads and validates gateway configuration from environment variables and route files.
 package config
 
 import (
 	"errors"
 	"fmt"
 	"net"
-	"net/url"
 	"strconv"
+	"strings"
 	"time"
 )
 
 const (
 	envListenAddr                  = "GATEWAY_LISTEN_ADDR"
+	envRoutesFile                  = "GATEWAY_ROUTES_FILE"
 	envShutdownTimeout             = "GATEWAY_SHUTDOWN_TIMEOUT"
 	envReadHeaderTimeout           = "GATEWAY_READ_HEADER_TIMEOUT"
 	envReadTimeout                 = "GATEWAY_READ_TIMEOUT"
@@ -20,7 +21,6 @@ const (
 	envRequestTimeout              = "GATEWAY_REQUEST_TIMEOUT"
 	envLogLevel                    = "GATEWAY_LOG_LEVEL"
 	envLogFormat                   = "GATEWAY_LOG_FORMAT"
-	envUpstreamURL                 = "GATEWAY_UPSTREAM_URL"
 	envUpstreamDialTimeout         = "GATEWAY_UPSTREAM_DIAL_TIMEOUT"
 	envUpstreamTLSHandshakeTimeout = "GATEWAY_UPSTREAM_TLS_HANDSHAKE_TIMEOUT"
 	envUpstreamRespHeaderTimeout   = "GATEWAY_UPSTREAM_RESPONSE_HEADER_TIMEOUT"
@@ -56,9 +56,8 @@ type ServerConfig struct {
 	RequestTimeout    time.Duration
 }
 
-// ProxyConfig holds single-upstream target and transport connection pool settings.
+// ProxyConfig holds upstream transport connection pool settings shared across all pools.
 type ProxyConfig struct {
-	UpstreamURL           *url.URL
 	DialTimeout           time.Duration
 	TLSHandshakeTimeout   time.Duration
 	ResponseHeaderTimeout time.Duration
@@ -75,9 +74,10 @@ type LogConfig struct {
 
 // Config holds the complete validated configuration for the gateway.
 type Config struct {
-	Server ServerConfig
-	Proxy  ProxyConfig
-	Log    LogConfig
+	RoutesFile string
+	Server     ServerConfig
+	Proxy      ProxyConfig
+	Log        LogConfig
 }
 
 // Load reads configuration using getenv, applies defaults, and validates every field.
@@ -120,10 +120,9 @@ func Load(getenv func(string) string) (Config, error) {
 		errs = append(errs, err)
 	}
 
-	var upstreamErr error
-	cfg.Proxy.UpstreamURL, upstreamErr = parseUpstreamURL(getenv(envUpstreamURL))
-	if upstreamErr != nil {
-		errs = append(errs, upstreamErr)
+	cfg.RoutesFile = getenv(envRoutesFile)
+	if strings.TrimSpace(cfg.RoutesFile) == "" {
+		errs = append(errs, fmt.Errorf("%s=%q: routes file path is required", envRoutesFile, cfg.RoutesFile))
 	}
 
 	loadDuration(getenv, envShutdownTimeout, &cfg.Server.ShutdownTimeout, &errs)
@@ -205,20 +204,6 @@ func loadPositiveInt(getenv func(string) string, envName string, target *int, er
 		return
 	}
 	*target = n
-}
-
-func parseUpstreamURL(raw string) (*url.URL, error) {
-	if raw == "" {
-		return nil, fmt.Errorf("%s=%q: required absolute http or https URL", envUpstreamURL, raw)
-	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		return nil, fmt.Errorf("%s=%q: invalid URL: %w", envUpstreamURL, raw, err)
-	}
-	if (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
-		return nil, fmt.Errorf("%s=%q: must be an absolute http or https URL with a host", envUpstreamURL, raw)
-	}
-	return u, nil
 }
 
 func validateListenAddr(addr string) error {

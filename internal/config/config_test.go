@@ -1,7 +1,6 @@
 package config_test
 
 import (
-	"net/url"
 	"reflect"
 	"strings"
 	"testing"
@@ -16,18 +15,9 @@ func mapGetenv(env map[string]string) func(string) string {
 	}
 }
 
-func mustParseURL(t *testing.T, raw string) *url.URL {
-	t.Helper()
-	u, err := url.Parse(raw)
-	if err != nil {
-		t.Fatalf("url.Parse(%q) unexpected error: %v", raw, err)
-	}
-	return u
-}
-
-func defaultValidConfig(t *testing.T, upstream string) config.Config {
-	t.Helper()
+func defaultValidConfig(routesFile string) config.Config {
 	return config.Config{
+		RoutesFile: routesFile,
 		Server: config.ServerConfig{
 			ListenAddr:        ":8080",
 			ShutdownTimeout:   15 * time.Second,
@@ -38,7 +28,6 @@ func defaultValidConfig(t *testing.T, upstream string) config.Config {
 			RequestTimeout:    30 * time.Second,
 		},
 		Proxy: config.ProxyConfig{
-			UpstreamURL:           mustParseURL(t, upstream),
 			DialTimeout:           2 * time.Second,
 			TLSHandshakeTimeout:   5 * time.Second,
 			ResponseHeaderTimeout: 10 * time.Second,
@@ -57,64 +46,62 @@ func TestLoadValid(t *testing.T) {
 	tests := []struct {
 		name string
 		env  map[string]string
-		want func(t *testing.T) config.Config
+		want config.Config
 	}{
 		{
-			name: "defaults with required upstream URL",
+			name: "defaults with required routes file",
 			env: map[string]string{
-				"GATEWAY_UPSTREAM_URL": "http://localhost:9000",
+				"GATEWAY_ROUTES_FILE": "configs/gateway.example.json",
 			},
-			want: func(t *testing.T) config.Config {
-				return defaultValidConfig(t, "http://localhost:9000")
-			},
+			want: defaultValidConfig("configs/gateway.example.json"),
 		},
 		{
-			name: "override listen addr and https upstream",
+			name: "override listen addr",
 			env: map[string]string{
-				"GATEWAY_LISTEN_ADDR":  "127.0.0.1:9090",
-				"GATEWAY_UPSTREAM_URL": "https://api.example.com:8443/v1",
+				"GATEWAY_LISTEN_ADDR": "127.0.0.1:9090",
+				"GATEWAY_ROUTES_FILE": "/etc/gateway/routes.json",
 			},
-			want: func(t *testing.T) config.Config {
-				c := defaultValidConfig(t, "https://api.example.com:8443/v1")
+			want: func() config.Config {
+				c := defaultValidConfig("/etc/gateway/routes.json")
 				c.Server.ListenAddr = "127.0.0.1:9090"
 				return c
-			},
+			}(),
 		},
 		{
 			name: "override ipv6 and boundary port 65535",
 			env: map[string]string{
-				"GATEWAY_LISTEN_ADDR":  "[::1]:65535",
-				"GATEWAY_UPSTREAM_URL": "http://localhost:9000",
+				"GATEWAY_LISTEN_ADDR": "[::1]:65535",
+				"GATEWAY_ROUTES_FILE": "routes.json",
 			},
-			want: func(t *testing.T) config.Config {
-				c := defaultValidConfig(t, "http://localhost:9000")
+			want: func() config.Config {
+				c := defaultValidConfig("routes.json")
 				c.Server.ListenAddr = "[::1]:65535"
 				return c
-			},
+			}(),
 		},
 		{
 			name: "override boundary port 0",
 			env: map[string]string{
-				"GATEWAY_LISTEN_ADDR":  "127.0.0.1:0",
-				"GATEWAY_UPSTREAM_URL": "http://localhost:9000",
+				"GATEWAY_LISTEN_ADDR": "127.0.0.1:0",
+				"GATEWAY_ROUTES_FILE": "routes.json",
 			},
-			want: func(t *testing.T) config.Config {
-				c := defaultValidConfig(t, "http://localhost:9000")
+			want: func() config.Config {
+				c := defaultValidConfig("routes.json")
 				c.Server.ListenAddr = "127.0.0.1:0"
 				return c
-			},
+			}(),
 		},
 		{
 			name: "override all fields",
 			env: map[string]string{
 				"GATEWAY_LISTEN_ADDR":                      "0.0.0.0:8443",
+				"GATEWAY_ROUTES_FILE":                      "prod-routes.json",
 				"GATEWAY_SHUTDOWN_TIMEOUT":                 "20s",
 				"GATEWAY_READ_HEADER_TIMEOUT":              "2s",
 				"GATEWAY_READ_TIMEOUT":                     "10s",
 				"GATEWAY_WRITE_TIMEOUT":                    "45s",
 				"GATEWAY_IDLE_TIMEOUT":                     "90s",
 				"GATEWAY_REQUEST_TIMEOUT":                  "15s",
-				"GATEWAY_UPSTREAM_URL":                     "https://backend.internal:9443",
 				"GATEWAY_UPSTREAM_DIAL_TIMEOUT":            "3s",
 				"GATEWAY_UPSTREAM_TLS_HANDSHAKE_TIMEOUT":   "4s",
 				"GATEWAY_UPSTREAM_RESPONSE_HEADER_TIMEOUT": "8s",
@@ -124,31 +111,29 @@ func TestLoadValid(t *testing.T) {
 				"GATEWAY_LOG_LEVEL":                        "debug",
 				"GATEWAY_LOG_FORMAT":                       "text",
 			},
-			want: func(t *testing.T) config.Config {
-				return config.Config{
-					Server: config.ServerConfig{
-						ListenAddr:        "0.0.0.0:8443",
-						ShutdownTimeout:   20 * time.Second,
-						ReadHeaderTimeout: 2 * time.Second,
-						ReadTimeout:       10 * time.Second,
-						WriteTimeout:      45 * time.Second,
-						IdleTimeout:       90 * time.Second,
-						RequestTimeout:    15 * time.Second,
-					},
-					Proxy: config.ProxyConfig{
-						UpstreamURL:           mustParseURL(t, "https://backend.internal:9443"),
-						DialTimeout:           3 * time.Second,
-						TLSHandshakeTimeout:   4 * time.Second,
-						ResponseHeaderTimeout: 8 * time.Second,
-						IdleConnTimeout:       60 * time.Second,
-						MaxIdleConns:          256,
-						MaxIdleConnsPerHost:   64,
-					},
-					Log: config.LogConfig{
-						Level:  "debug",
-						Format: "text",
-					},
-				}
+			want: config.Config{
+				RoutesFile: "prod-routes.json",
+				Server: config.ServerConfig{
+					ListenAddr:        "0.0.0.0:8443",
+					ShutdownTimeout:   20 * time.Second,
+					ReadHeaderTimeout: 2 * time.Second,
+					ReadTimeout:       10 * time.Second,
+					WriteTimeout:      45 * time.Second,
+					IdleTimeout:       90 * time.Second,
+					RequestTimeout:    15 * time.Second,
+				},
+				Proxy: config.ProxyConfig{
+					DialTimeout:           3 * time.Second,
+					TLSHandshakeTimeout:   4 * time.Second,
+					ResponseHeaderTimeout: 8 * time.Second,
+					IdleConnTimeout:       60 * time.Second,
+					MaxIdleConns:          256,
+					MaxIdleConnsPerHost:   64,
+				},
+				Log: config.LogConfig{
+					Level:  "debug",
+					Format: "text",
+				},
 			},
 		},
 	}
@@ -159,9 +144,8 @@ func TestLoadValid(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Load() unexpected error: %v", err)
 			}
-			want := tc.want(t)
-			if !reflect.DeepEqual(got, want) {
-				t.Fatalf("Load() = %+v, want %+v", got, want)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("Load() = %+v, want %+v", got, tc.want)
 			}
 		})
 	}
@@ -170,7 +154,7 @@ func TestLoadValid(t *testing.T) {
 func TestLoadInvalid(t *testing.T) {
 	base := func(overrides map[string]string) map[string]string {
 		m := map[string]string{
-			"GATEWAY_UPSTREAM_URL": "http://localhost:9000",
+			"GATEWAY_ROUTES_FILE": "routes.json",
 		}
 		for k, v := range overrides {
 			m[k] = v
@@ -184,30 +168,14 @@ func TestLoadInvalid(t *testing.T) {
 		wantSubstrs []string
 	}{
 		{
-			name:        "missing upstream url",
+			name:        "missing routes file",
 			env:         map[string]string{},
-			wantSubstrs: []string{"GATEWAY_UPSTREAM_URL"},
+			wantSubstrs: []string{"GATEWAY_ROUTES_FILE"},
 		},
 		{
-			name: "relative upstream url",
-			env: map[string]string{
-				"GATEWAY_UPSTREAM_URL": "/relative/path",
-			},
-			wantSubstrs: []string{"GATEWAY_UPSTREAM_URL", "/relative/path"},
-		},
-		{
-			name: "non-http upstream scheme",
-			env: map[string]string{
-				"GATEWAY_UPSTREAM_URL": "ftp://localhost:9000",
-			},
-			wantSubstrs: []string{"GATEWAY_UPSTREAM_URL", "ftp://localhost:9000"},
-		},
-		{
-			name: "upstream url missing host",
-			env: map[string]string{
-				"GATEWAY_UPSTREAM_URL": "http://:9000",
-			},
-			wantSubstrs: []string{"GATEWAY_UPSTREAM_URL", "http://:9000"},
+			name:        "blank routes file",
+			env:         map[string]string{"GATEWAY_ROUTES_FILE": "   "},
+			wantSubstrs: []string{"GATEWAY_ROUTES_FILE"},
 		},
 		{
 			name:        "invalid log level",
@@ -275,15 +243,14 @@ func TestLoadInvalid(t *testing.T) {
 			env: map[string]string{
 				"GATEWAY_LISTEN_ADDR":                      ":70000",
 				"GATEWAY_SHUTDOWN_TIMEOUT":                 "-1s",
-				"GATEWAY_UPSTREAM_URL":                     "not-a-url",
 				"GATEWAY_UPSTREAM_MAX_IDLE_CONNS_PER_HOST": "-2",
 				"GATEWAY_LOG_LEVEL":                        "trace",
 				"GATEWAY_LOG_FORMAT":                       "yaml",
 			},
 			wantSubstrs: []string{
 				"GATEWAY_LISTEN_ADDR", ":70000",
+				"GATEWAY_ROUTES_FILE",
 				"GATEWAY_SHUTDOWN_TIMEOUT", "-1s",
-				"GATEWAY_UPSTREAM_URL", "not-a-url",
 				"GATEWAY_UPSTREAM_MAX_IDLE_CONNS_PER_HOST", "-2",
 				"GATEWAY_LOG_LEVEL", "trace",
 				"GATEWAY_LOG_FORMAT", "yaml",
@@ -308,12 +275,12 @@ func TestLoadInvalid(t *testing.T) {
 	}
 }
 
-func TestLoadNilGetenvFailsMissingUpstream(t *testing.T) {
+func TestLoadNilGetenvFailsMissingRoutesFile(t *testing.T) {
 	_, err := config.Load(nil)
 	if err == nil {
-		t.Fatal("Load(nil) expected error for missing GATEWAY_UPSTREAM_URL, got nil")
+		t.Fatal("Load(nil) expected error for missing GATEWAY_ROUTES_FILE, got nil")
 	}
-	if !strings.Contains(err.Error(), "GATEWAY_UPSTREAM_URL") {
-		t.Fatalf("error %q does not mention GATEWAY_UPSTREAM_URL", err.Error())
+	if !strings.Contains(err.Error(), "GATEWAY_ROUTES_FILE") {
+		t.Fatalf("error %q does not mention GATEWAY_ROUTES_FILE", err.Error())
 	}
 }

@@ -1,0 +1,35 @@
+{
+  "pools": [
+    {
+      "name": "users",
+      "instances": [
+        { "url": "http://localhost:9001" },
+        { "url": "http://localhost:9003" }
+      ]
+    },
+    {
+      "name": "orders",
+      "instances": [
+        { "url": "http://localhost:9002" }
+      ]
+    }
+  ],
+  "routes": [
+    {
+      "id": "users-api-host",
+      "host": "api.example.com",
+      "path_prefix": "/users",
+      "pool": "users"
+    },
+    {
+      "id": "users-default",
+      "path_prefix": "/users",
+      "pool": "users"
+    },
+    {
+      "id": "orders-default",
+      "path_prefix": "/orders",
+      "pool": "orders"
+    }
+  ]
+}

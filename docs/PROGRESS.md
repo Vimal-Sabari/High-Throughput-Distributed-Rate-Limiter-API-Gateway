@@ -4,7 +4,7 @@
 | --- | --- | --- |
 | 01 | Project skeleton, env config, structured logging, signal lifecycle | Completed |
 | 02 | HTTP server, graceful drain, base middleware, single-upstream proxy | Completed |
-| 03 | File-based config, policies, hot reload | Planned |
+| 03 | Dynamic routing, upstream pools, and atomic hot reload | Completed |
 | 04 | Routing engine and route matching | Planned |
 | 05 | Reverse proxy core and error mapping | Planned |
 | 06 | Upstream pools, active health checks, load balancing | Planned |

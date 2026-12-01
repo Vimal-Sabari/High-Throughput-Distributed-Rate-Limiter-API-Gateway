@@ -36,9 +36,13 @@ func run() int {
 
 	application, err := app.New(cfg, logger)
 	if err != nil {
+		fmt.Fprintf(os.Stderr, "startup error:\n%v\n", err)
 		logger.Error("failed to initialize application", slog.Any("error", err))
 		return 1
 	}
+
+	stopReload := startReloadListener(ctx, application)
+	defer stopReload()
 
 	if err := application.Run(ctx); err != nil {
 		logger.Error("application stopped with error", slog.Any("error", err))

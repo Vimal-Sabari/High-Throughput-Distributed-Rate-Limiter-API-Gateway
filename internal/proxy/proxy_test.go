@@ -20,20 +20,16 @@ import (
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/logging"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/middleware"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/proxy"
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/router"
 )
 
 func newTestProxyHandler(t *testing.T, upstreamRaw string, reqTimeout time.Duration, logBuf *bytes.Buffer) (http.Handler, *http.Transport) {
 	t.Helper()
-	u, err := url.Parse(upstreamRaw)
-	if err != nil {
-		t.Fatalf("url.Parse(%q) error: %v", upstreamRaw, err)
-	}
 	logger, err := logging.New(config.LogConfig{Level: "debug", Format: "json"}, logBuf)
 	if err != nil {
 		t.Fatalf("logging.New() error: %v", err)
 	}
 	tr := proxy.NewTransport(config.ProxyConfig{
-		UpstreamURL:           u,
 		DialTimeout:           1 * time.Second,
 		TLSHandshakeTimeout:   2 * time.Second,
 		ResponseHeaderTimeout: 5 * time.Second,
@@ -41,11 +37,23 @@ func newTestProxyHandler(t *testing.T, upstreamRaw string, reqTimeout time.Durat
 		MaxIdleConns:          128,
 		MaxIdleConnsPerHost:   64,
 	})
-	p, err := proxy.New(u, reqTimeout, tr, logger)
+	p, err := proxy.New(reqTimeout, tr, logger)
 	if err != nil {
 		t.Fatalf("proxy.New() error: %v", err)
 	}
-	h := middleware.Recover(logger)(middleware.RequestID()(middleware.AccessLog(logger)(p)))
+	snap, err := router.BuildSnapshot(config.RoutesConfig{
+		Pools: []config.PoolConfig{
+			{Name: "default", Instances: []config.InstanceConfig{{URL: upstreamRaw}}},
+		},
+		Routes: []config.RouteConfig{
+			{ID: "catchall", PathPrefix: "/", Pool: "default"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("router.BuildSnapshot() error: %v", err)
+	}
+	rt := router.New(snap, p)
+	h := middleware.Recover(logger)(middleware.RequestID()(middleware.AccessLog(logger)(rt)))
 	return h, tr
 }
 
@@ -423,5 +431,89 @@ func TestProxyConnectionReuseAndConcurrency(t *testing.T) {
 
 	for err := range errCh {
 		t.Fatalf("parallel request failed: %v", err)
+	}
+}
+
+func TestProxyTwoRoutesAndCleanedPath(t *testing.T) {
+	var usersPath, ordersPath string
+	usersBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		usersPath = r.URL.Path
+		_, _ = w.Write([]byte("users-backend"))
+	}))
+	defer usersBackend.Close()
+
+	ordersBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ordersPath = r.URL.Path
+		_, _ = w.Write([]byte("orders-backend"))
+	}))
+	defer ordersBackend.Close()
+
+	var logBuf bytes.Buffer
+	logger, err := logging.New(config.LogConfig{Level: "info", Format: "json"}, &logBuf)
+	if err != nil {
+		t.Fatalf("logging.New() error: %v", err)
+	}
+	tr := proxy.NewTransport(config.ProxyConfig{
+		DialTimeout:           1 * time.Second,
+		TLSHandshakeTimeout:   2 * time.Second,
+		ResponseHeaderTimeout: 2 * time.Second,
+		IdleConnTimeout:       10 * time.Second,
+		MaxIdleConns:          32,
+		MaxIdleConnsPerHost:   16,
+	})
+	defer tr.CloseIdleConnections()
+
+	p, err := proxy.New(2*time.Second, tr, logger)
+	if err != nil {
+		t.Fatalf("proxy.New() error: %v", err)
+	}
+
+	snap, err := router.BuildSnapshot(config.RoutesConfig{
+		Pools: []config.PoolConfig{
+			{Name: "users", Instances: []config.InstanceConfig{{URL: usersBackend.URL}}},
+			{Name: "orders", Instances: []config.InstanceConfig{{URL: ordersBackend.URL}}},
+		},
+		Routes: []config.RouteConfig{
+			{ID: "users-route", PathPrefix: "/users", Pool: "users"},
+			{ID: "orders-route", PathPrefix: "/orders", Pool: "orders"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("BuildSnapshot error: %v", err)
+	}
+
+	rt := router.New(snap, p)
+	gw := httptest.NewServer(middleware.Recover(logger)(middleware.RequestID()(middleware.AccessLog(logger)(rt))))
+	defer gw.Close()
+
+	// Disable client-side path cleaning by sending a raw request path or using /orders/../users/profile
+	// Note: http.NewRequest preserves path; send directly with Raw TCP or URL.Opaque? Actually http.Client sends u.Path as-is when constructed via Request.
+	req1, _ := http.NewRequest(http.MethodGet, gw.URL+"/orders/../users/profile", nil)
+	resp1, err := gw.Client().Do(req1)
+	if err != nil {
+		t.Fatalf("Do req1 error: %v", err)
+	}
+	body1, _ := io.ReadAll(resp1.Body)
+	_ = resp1.Body.Close()
+
+	if string(body1) != "users-backend" {
+		t.Fatalf("body1 = %q, want users-backend", body1)
+	}
+	if usersPath != "/users/profile" {
+		t.Fatalf("usersBackend received path %q, want cleaned /users/profile", usersPath)
+	}
+
+	resp2, err := gw.Client().Get(gw.URL + "/orders//42/")
+	if err != nil {
+		t.Fatalf("Get req2 error: %v", err)
+	}
+	body2, _ := io.ReadAll(resp2.Body)
+	_ = resp2.Body.Close()
+
+	if string(body2) != "orders-backend" {
+		t.Fatalf("body2 = %q, want orders-backend", body2)
+	}
+	if ordersPath != "/orders/42" {
+		t.Fatalf("ordersBackend received path %q, want cleaned /orders/42", ordersPath)
 	}
 }

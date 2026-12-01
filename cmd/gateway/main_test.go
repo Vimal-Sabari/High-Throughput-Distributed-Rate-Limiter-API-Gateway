@@ -18,6 +18,12 @@ func TestGatewaySmokeSIGTERM(t *testing.T) {
 		t.Skip("SIGTERM graceful shutdown smoke test requires POSIX signals; skipping on Windows")
 	}
 
+	routesPath := filepath.Join(t.TempDir(), "routes.json")
+	routesJSON := `{"pools":[{"name":"p1","instances":[{"url":"http://127.0.0.1:9001"}]}],"routes":[{"id":"r1","path_prefix":"/","pool":"p1"}]}`
+	if err := os.WriteFile(routesPath, []byte(routesJSON), 0o600); err != nil {
+		t.Fatalf("WriteFile error: %v", err)
+	}
+
 	binPath := filepath.Join(t.TempDir(), "gateway")
 	buildCmd := exec.Command("go", "build", "-o", binPath, ".")
 	if out, err := buildCmd.CombinedOutput(); err != nil {
@@ -27,7 +33,7 @@ func TestGatewaySmokeSIGTERM(t *testing.T) {
 	cmd := exec.Command(binPath)
 	cmd.Env = append(os.Environ(),
 		"GATEWAY_LISTEN_ADDR=127.0.0.1:0",
-		"GATEWAY_UPSTREAM_URL=http://127.0.0.1:9000",
+		"GATEWAY_ROUTES_FILE="+routesPath,
 	)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -94,5 +100,29 @@ func TestGatewaySmokeSIGTERM(t *testing.T) {
 
 	if !strings.Contains(output.String(), "shutting down") {
 		t.Fatalf("expected \"shutting down\" in logs, got:\n%s", output.String())
+	}
+}
+
+func TestGatewayInvalidRoutesFileExitsNonZero(t *testing.T) {
+	routesPath := filepath.Join(t.TempDir(), "bad-routes.json")
+	badJSON := `{"pools":[{"name":"p1","instances":[]}],"routes":[{"id":"r1","path_prefix":"bad","pool":"missing"}]}`
+	if err := os.WriteFile(routesPath, []byte(badJSON), 0o600); err != nil {
+		t.Fatalf("WriteFile error: %v", err)
+	}
+
+	cmd := exec.Command("go", "run", ".")
+	cmd.Env = append(os.Environ(),
+		"GATEWAY_LISTEN_ADDR=127.0.0.1:0",
+		"GATEWAY_ROUTES_FILE="+routesPath,
+	)
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Fatalf("expected non-zero exit for invalid routes file, output:\n%s", out)
+	}
+	outStr := string(out)
+	for _, want := range []string{"p1", "r1", "missing"} {
+		if !strings.Contains(outStr, want) {
+			t.Errorf("output missing %q:\n%s", want, outStr)
+		}
 	}
 }

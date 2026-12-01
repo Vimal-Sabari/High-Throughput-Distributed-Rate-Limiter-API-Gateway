@@ -27,12 +27,16 @@ func run() int {
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 
+	echo := makeEchoHandler(*addr)
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", handleHealthz)
-	mux.HandleFunc("/echo", handleEcho)
+	mux.HandleFunc("/echo", echo)
 	mux.HandleFunc("/status", handleStatus)
 	mux.HandleFunc("/slow", handleSlow)
 	mux.HandleFunc("/stream", handleStream)
+	// Also echo prefixed paths (e.g. /users/echo, /orders/items) when testing routed pools.
+	mux.HandleFunc("/", echo)
 
 	srv := &http.Server{
 		Addr:              *addr,
@@ -77,27 +81,31 @@ func handleHealthz(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(`{"status":"ok"}`))
 }
 
-func handleEcho(w http.ResponseWriter, r *http.Request) {
-	n, err := io.Copy(io.Discard, r.Body)
-	if err != nil {
-		http.Error(w, "failed to read body", http.StatusBadRequest)
-		return
-	}
+func makeEchoHandler(addr string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		n, err := io.Copy(io.Discard, r.Body)
+		if err != nil {
+			http.Error(w, "failed to read body", http.StatusBadRequest)
+			return
+		}
 
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(w).Encode(struct {
-		Method     string              `json:"method"`
-		Path       string              `json:"path"`
-		Query      string              `json:"query"`
-		Headers    map[string][]string `json:"headers"`
-		BodyLength int64               `json:"body_length"`
-	}{
-		Method:     r.Method,
-		Path:       r.URL.Path,
-		Query:      r.URL.RawQuery,
-		Headers:    r.Header,
-		BodyLength: n,
-	})
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(w).Encode(struct {
+			Addr       string              `json:"addr"`
+			Method     string              `json:"method"`
+			Path       string              `json:"path"`
+			Query      string              `json:"query"`
+			Headers    map[string][]string `json:"headers"`
+			BodyLength int64               `json:"body_length"`
+		}{
+			Addr:       addr,
+			Method:     r.Method,
+			Path:       r.URL.Path,
+			Query:      r.URL.RawQuery,
+			Headers:    r.Header,
+			BodyLength: n,
+		})
+	}
 }
 
 func handleStatus(w http.ResponseWriter, r *http.Request) {
