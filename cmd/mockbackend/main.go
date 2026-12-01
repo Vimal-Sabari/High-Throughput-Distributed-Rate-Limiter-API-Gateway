@@ -1,0 +1,166 @@
+// Command mockbackend provides a controllable HTTP upstream for local testing and benchmarks.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"strconv"
+	"syscall"
+	"time"
+)
+
+func main() {
+	os.Exit(run())
+}
+
+func run() int {
+	addr := flag.String("addr", ":9000", "listen address for mock backend")
+	flag.Parse()
+
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", handleHealthz)
+	mux.HandleFunc("/echo", handleEcho)
+	mux.HandleFunc("/status", handleStatus)
+	mux.HandleFunc("/slow", handleSlow)
+	mux.HandleFunc("/stream", handleStream)
+
+	srv := &http.Server{
+		Addr:              *addr,
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	errCh := make(chan error, 1)
+	go func() {
+		logger.Info("mockbackend starting", slog.String("addr", *addr))
+		errCh <- srv.ListenAndServe()
+	}()
+
+	select {
+	case err := <-errCh:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Error("mockbackend failed", slog.Any("error", err))
+			return 1
+		}
+		return 0
+	case <-ctx.Done():
+		logger.Info("mockbackend shutting down")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			_ = srv.Close()
+		}
+		<-errCh
+		return 0
+	}
+}
+
+func handleHealthz(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(`{"status":"ok"}`))
+}
+
+func handleEcho(w http.ResponseWriter, r *http.Request) {
+	n, err := io.Copy(io.Discard, r.Body)
+	if err != nil {
+		http.Error(w, "failed to read body", http.StatusBadRequest)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(struct {
+		Method     string              `json:"method"`
+		Path       string              `json:"path"`
+		Query      string              `json:"query"`
+		Headers    map[string][]string `json:"headers"`
+		BodyLength int64               `json:"body_length"`
+	}{
+		Method:     r.Method,
+		Path:       r.URL.Path,
+		Query:      r.URL.RawQuery,
+		Headers:    r.Header,
+		BodyLength: n,
+	})
+}
+
+func handleStatus(w http.ResponseWriter, r *http.Request) {
+	rawCode := r.URL.Query().Get("code")
+	code, err := strconv.Atoi(rawCode)
+	if err != nil || code < 100 || code > 599 {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"invalid code parameter; expected 100-599"}`))
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	_, _ = fmt.Fprintf(w, `{"status":%d}`, code)
+}
+
+func handleSlow(w http.ResponseWriter, r *http.Request) {
+	delay := 2 * time.Second
+	if raw := r.URL.Query().Get("delay"); raw != "" {
+		d, err := time.ParseDuration(raw)
+		if err != nil || d < 0 {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"invalid delay duration"}`))
+			return
+		}
+		delay = d
+	}
+
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+
+	select {
+	case <-timer.C:
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = fmt.Fprintf(w, `{"delayed":%q}`, delay.String())
+	case <-r.Context().Done():
+		return
+	}
+}
+
+func handleStream(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+
+	rc := http.NewResponseController(w)
+	for i := 1; i <= 5; i++ {
+		if _, err := fmt.Fprintf(w, "chunk %d\n", i); err != nil {
+			return
+		}
+		_ = rc.Flush()
+
+		if i == 5 {
+			break
+		}
+		timer := time.NewTimer(150 * time.Millisecond)
+		select {
+		case <-timer.C:
+		case <-r.Context().Done():
+			timer.Stop()
+			return
+		}
+	}
+}

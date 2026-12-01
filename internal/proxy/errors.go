@@ -1,0 +1,64 @@
+package proxy
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/middleware"
+)
+
+type errorResponse struct {
+	Error     string `json:"error"`
+	RequestID string `json:"request_id,omitempty"`
+}
+
+// newErrorHandler maps upstream transport failures to safe, bounded HTTP error responses.
+// Internal error details are logged server-side and never exposed to clients.
+func newErrorHandler(logger *slog.Logger) func(http.ResponseWriter, *http.Request, error) {
+	if logger == nil {
+		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+
+	return func(w http.ResponseWriter, r *http.Request, err error) {
+		reqID := middleware.RequestIDFromContext(r.Context())
+
+		if errors.Is(err, context.Canceled) {
+			logger.DebugContext(
+				r.Context(),
+				"upstream request canceled by client",
+				slog.String("request_id", reqID),
+				slog.String("method", r.Method),
+				slog.String("path", r.URL.Path),
+			)
+			return
+		}
+
+		status := http.StatusBadGateway
+		clientMsg := "bad gateway"
+		if errors.Is(err, context.DeadlineExceeded) {
+			status = http.StatusGatewayTimeout
+			clientMsg = "gateway timeout"
+		}
+
+		logger.ErrorContext(
+			r.Context(),
+			"upstream proxy error",
+			slog.Int("status", status),
+			slog.String("request_id", reqID),
+			slog.String("method", r.Method),
+			slog.String("path", r.URL.Path),
+			slog.Any("error", err),
+		)
+
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(errorResponse{
+			Error:     clientMsg,
+			RequestID: reqID,
+		})
+	}
+}

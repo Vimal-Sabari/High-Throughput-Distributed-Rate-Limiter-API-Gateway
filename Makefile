@@ -1,9 +1,11 @@
-.PHONY: build test race vet fmt run tidy
+.PHONY: build test race vet fmt run run-backend tidy
 
 BINARY := bin/gateway
+MOCK_BINARY := bin/mockbackend
 
 build:
 	go build -o $(BINARY) ./cmd/gateway
+	go build -o $(MOCK_BINARY) ./cmd/mockbackend
 
 test:
 	go test -count=1 ./...
@@ -24,6 +26,9 @@ fmt:
 
 run:
 	go run ./cmd/gateway
+
+run-backend:
+	go run ./cmd/mockbackend
 
 tidy:
 	go mod tidy

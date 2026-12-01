@@ -5,26 +5,66 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"strconv"
 	"time"
 )
 
 const (
-	envListenAddr      = "GATEWAY_LISTEN_ADDR"
-	envLogLevel        = "GATEWAY_LOG_LEVEL"
-	envLogFormat       = "GATEWAY_LOG_FORMAT"
-	envShutdownTimeout = "GATEWAY_SHUTDOWN_TIMEOUT"
+	envListenAddr                  = "GATEWAY_LISTEN_ADDR"
+	envShutdownTimeout             = "GATEWAY_SHUTDOWN_TIMEOUT"
+	envReadHeaderTimeout           = "GATEWAY_READ_HEADER_TIMEOUT"
+	envReadTimeout                 = "GATEWAY_READ_TIMEOUT"
+	envWriteTimeout                = "GATEWAY_WRITE_TIMEOUT"
+	envIdleTimeout                 = "GATEWAY_IDLE_TIMEOUT"
+	envRequestTimeout              = "GATEWAY_REQUEST_TIMEOUT"
+	envLogLevel                    = "GATEWAY_LOG_LEVEL"
+	envLogFormat                   = "GATEWAY_LOG_FORMAT"
+	envUpstreamURL                 = "GATEWAY_UPSTREAM_URL"
+	envUpstreamDialTimeout         = "GATEWAY_UPSTREAM_DIAL_TIMEOUT"
+	envUpstreamTLSHandshakeTimeout = "GATEWAY_UPSTREAM_TLS_HANDSHAKE_TIMEOUT"
+	envUpstreamRespHeaderTimeout   = "GATEWAY_UPSTREAM_RESPONSE_HEADER_TIMEOUT"
+	envUpstreamIdleConnTimeout     = "GATEWAY_UPSTREAM_IDLE_CONN_TIMEOUT"
+	envUpstreamMaxIdleConns        = "GATEWAY_UPSTREAM_MAX_IDLE_CONNS"
+	envUpstreamMaxIdleConnsPerHost = "GATEWAY_UPSTREAM_MAX_IDLE_CONNS_PER_HOST"
 
-	defaultListenAddr      = ":8080"
-	defaultLogLevel        = "info"
-	defaultLogFormat       = "json"
-	defaultShutdownTimeout = 15 * time.Second
+	defaultListenAddr                  = ":8080"
+	defaultShutdownTimeout             = 15 * time.Second
+	defaultReadHeaderTimeout           = 5 * time.Second
+	defaultReadTimeout                 = 30 * time.Second
+	defaultWriteTimeout                = 60 * time.Second
+	defaultIdleTimeout                 = 120 * time.Second
+	defaultRequestTimeout              = 30 * time.Second
+	defaultLogLevel                    = "info"
+	defaultLogFormat                   = "json"
+	defaultUpstreamDialTimeout         = 2 * time.Second
+	defaultUpstreamTLSHandshakeTimeout = 5 * time.Second
+	defaultUpstreamRespHeaderTimeout   = 10 * time.Second
+	defaultUpstreamIdleConnTimeout     = 90 * time.Second
+	defaultUpstreamMaxIdleConns        = 512
+	defaultUpstreamMaxIdleConnsPerHost = 128
 )
 
-// ServerConfig holds settings for the gateway server lifecycle.
+// ServerConfig holds HTTP server and request lifecycle timeout settings.
 type ServerConfig struct {
-	ListenAddr      string
-	ShutdownTimeout time.Duration
+	ListenAddr        string
+	ShutdownTimeout   time.Duration
+	ReadHeaderTimeout time.Duration
+	ReadTimeout       time.Duration
+	WriteTimeout      time.Duration
+	IdleTimeout       time.Duration
+	RequestTimeout    time.Duration
+}
+
+// ProxyConfig holds single-upstream target and transport connection pool settings.
+type ProxyConfig struct {
+	UpstreamURL           *url.URL
+	DialTimeout           time.Duration
+	TLSHandshakeTimeout   time.Duration
+	ResponseHeaderTimeout time.Duration
+	IdleConnTimeout       time.Duration
+	MaxIdleConns          int
+	MaxIdleConnsPerHost   int
 }
 
 // LogConfig holds settings for structured logging.
@@ -36,6 +76,7 @@ type LogConfig struct {
 // Config holds the complete validated configuration for the gateway.
 type Config struct {
 	Server ServerConfig
+	Proxy  ProxyConfig
 	Log    LogConfig
 }
 
@@ -48,8 +89,21 @@ func Load(getenv func(string) string) (Config, error) {
 
 	cfg := Config{
 		Server: ServerConfig{
-			ListenAddr:      defaultListenAddr,
-			ShutdownTimeout: defaultShutdownTimeout,
+			ListenAddr:        defaultListenAddr,
+			ShutdownTimeout:   defaultShutdownTimeout,
+			ReadHeaderTimeout: defaultReadHeaderTimeout,
+			ReadTimeout:       defaultReadTimeout,
+			WriteTimeout:      defaultWriteTimeout,
+			IdleTimeout:       defaultIdleTimeout,
+			RequestTimeout:    defaultRequestTimeout,
+		},
+		Proxy: ProxyConfig{
+			DialTimeout:           defaultUpstreamDialTimeout,
+			TLSHandshakeTimeout:   defaultUpstreamTLSHandshakeTimeout,
+			ResponseHeaderTimeout: defaultUpstreamRespHeaderTimeout,
+			IdleConnTimeout:       defaultUpstreamIdleConnTimeout,
+			MaxIdleConns:          defaultUpstreamMaxIdleConns,
+			MaxIdleConnsPerHost:   defaultUpstreamMaxIdleConnsPerHost,
 		},
 		Log: LogConfig{
 			Level:  defaultLogLevel,
@@ -66,16 +120,36 @@ func Load(getenv func(string) string) (Config, error) {
 		errs = append(errs, err)
 	}
 
-	if v := getenv(envShutdownTimeout); v != "" {
-		d, err := time.ParseDuration(v)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("%s=%q: invalid duration: %w", envShutdownTimeout, v, err))
-		} else if d <= 0 {
-			errs = append(errs, fmt.Errorf("%s=%q: duration must be greater than 0", envShutdownTimeout, v))
-		} else {
-			cfg.Server.ShutdownTimeout = d
-		}
+	var upstreamErr error
+	cfg.Proxy.UpstreamURL, upstreamErr = parseUpstreamURL(getenv(envUpstreamURL))
+	if upstreamErr != nil {
+		errs = append(errs, upstreamErr)
 	}
+
+	loadDuration(getenv, envShutdownTimeout, &cfg.Server.ShutdownTimeout, &errs)
+	loadDuration(getenv, envReadHeaderTimeout, &cfg.Server.ReadHeaderTimeout, &errs)
+	loadDuration(getenv, envReadTimeout, &cfg.Server.ReadTimeout, &errs)
+	writeTimeoutOK := loadDuration(getenv, envWriteTimeout, &cfg.Server.WriteTimeout, &errs)
+	loadDuration(getenv, envIdleTimeout, &cfg.Server.IdleTimeout, &errs)
+	requestTimeoutOK := loadDuration(getenv, envRequestTimeout, &cfg.Server.RequestTimeout, &errs)
+
+	// WriteTimeout must exceed RequestTimeout so the HTTP server stays open long enough
+	// to transmit a 504 Gateway Timeout JSON response after the proxy request deadline expires.
+	if writeTimeoutOK && requestTimeoutOK && cfg.Server.WriteTimeout <= cfg.Server.RequestTimeout {
+		errs = append(errs, fmt.Errorf(
+			"%s=%s must be greater than %s=%s",
+			envWriteTimeout, cfg.Server.WriteTimeout,
+			envRequestTimeout, cfg.Server.RequestTimeout,
+		))
+	}
+
+	loadDuration(getenv, envUpstreamDialTimeout, &cfg.Proxy.DialTimeout, &errs)
+	loadDuration(getenv, envUpstreamTLSHandshakeTimeout, &cfg.Proxy.TLSHandshakeTimeout, &errs)
+	loadDuration(getenv, envUpstreamRespHeaderTimeout, &cfg.Proxy.ResponseHeaderTimeout, &errs)
+	loadDuration(getenv, envUpstreamIdleConnTimeout, &cfg.Proxy.IdleConnTimeout, &errs)
+
+	loadPositiveInt(getenv, envUpstreamMaxIdleConns, &cfg.Proxy.MaxIdleConns, &errs)
+	loadPositiveInt(getenv, envUpstreamMaxIdleConnsPerHost, &cfg.Proxy.MaxIdleConnsPerHost, &errs)
 
 	if v := getenv(envLogLevel); v != "" {
 		cfg.Log.Level = v
@@ -96,6 +170,55 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 
 	return cfg, nil
+}
+
+func loadDuration(getenv func(string) string, envName string, target *time.Duration, errs *[]error) bool {
+	v := getenv(envName)
+	if v == "" {
+		return true
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil {
+		*errs = append(*errs, fmt.Errorf("%s=%q: invalid duration: %w", envName, v, err))
+		return false
+	}
+	if d <= 0 {
+		*errs = append(*errs, fmt.Errorf("%s=%q: duration must be greater than 0", envName, v))
+		return false
+	}
+	*target = d
+	return true
+}
+
+func loadPositiveInt(getenv func(string) string, envName string, target *int, errs *[]error) {
+	v := getenv(envName)
+	if v == "" {
+		return
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		*errs = append(*errs, fmt.Errorf("%s=%q: invalid integer: %w", envName, v, err))
+		return
+	}
+	if n <= 0 {
+		*errs = append(*errs, fmt.Errorf("%s=%q: value must be greater than 0", envName, v))
+		return
+	}
+	*target = n
+}
+
+func parseUpstreamURL(raw string) (*url.URL, error) {
+	if raw == "" {
+		return nil, fmt.Errorf("%s=%q: required absolute http or https URL", envUpstreamURL, raw)
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%s=%q: invalid URL: %w", envUpstreamURL, raw, err)
+	}
+	if (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+		return nil, fmt.Errorf("%s=%q: must be an absolute http or https URL with a host", envUpstreamURL, raw)
+	}
+	return u, nil
 }
 
 func validateListenAddr(addr string) error {

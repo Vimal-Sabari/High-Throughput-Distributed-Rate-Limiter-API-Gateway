@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -24,6 +25,10 @@ func TestGatewaySmokeSIGTERM(t *testing.T) {
 	}
 
 	cmd := exec.Command(binPath)
+	cmd.Env = append(os.Environ(),
+		"GATEWAY_LISTEN_ADDR=127.0.0.1:0",
+		"GATEWAY_UPSTREAM_URL=http://127.0.0.1:9000",
+	)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatalf("StdoutPipe() error: %v", err)

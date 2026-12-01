@@ -3,6 +3,7 @@ package app_test
 import (
 	"bytes"
 	"context"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -13,10 +14,29 @@ import (
 )
 
 func TestAppRunStopsOnContextCancel(t *testing.T) {
+	upstreamURL, err := url.Parse("http://127.0.0.1:9000")
+	if err != nil {
+		t.Fatalf("url.Parse() error: %v", err)
+	}
+
 	cfg := config.Config{
 		Server: config.ServerConfig{
-			ListenAddr:      ":8080",
-			ShutdownTimeout: 15 * time.Second,
+			ListenAddr:        "127.0.0.1:0",
+			ShutdownTimeout:   2 * time.Second,
+			ReadHeaderTimeout: 1 * time.Second,
+			ReadTimeout:       2 * time.Second,
+			WriteTimeout:      5 * time.Second,
+			IdleTimeout:       10 * time.Second,
+			RequestTimeout:    2 * time.Second,
+		},
+		Proxy: config.ProxyConfig{
+			UpstreamURL:           upstreamURL,
+			DialTimeout:           1 * time.Second,
+			TLSHandshakeTimeout:   2 * time.Second,
+			ResponseHeaderTimeout: 2 * time.Second,
+			IdleConnTimeout:       10 * time.Second,
+			MaxIdleConns:          16,
+			MaxIdleConnsPerHost:   8,
 		},
 		Log: config.LogConfig{
 			Level:  "info",
@@ -30,7 +50,10 @@ func TestAppRunStopsOnContextCancel(t *testing.T) {
 		t.Fatalf("logging.New() unexpected error: %v", err)
 	}
 
-	application := app.New(cfg, logger)
+	application, err := app.New(cfg, logger)
+	if err != nil {
+		t.Fatalf("app.New() unexpected error: %v", err)
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	errCh := make(chan error, 1)
@@ -38,8 +61,7 @@ func TestAppRunStopsOnContextCancel(t *testing.T) {
 		errCh <- application.Run(ctx)
 	}()
 
-	// Give Run a moment to emit the startup log before cancelling.
-	time.Sleep(20 * time.Millisecond)
+	time.Sleep(30 * time.Millisecond)
 	cancel()
 
 	select {
@@ -52,7 +74,7 @@ func TestAppRunStopsOnContextCancel(t *testing.T) {
 	}
 
 	logs := buf.String()
-	for _, want := range []string{"starting", ":8080", "info", "shutting down"} {
+	for _, want := range []string{"starting", "127.0.0.1:0", "http://127.0.0.1:9000", "shutting down", "stopped"} {
 		if !strings.Contains(logs, want) {
 			t.Errorf("logs %q missing %q", logs, want)
 		}
