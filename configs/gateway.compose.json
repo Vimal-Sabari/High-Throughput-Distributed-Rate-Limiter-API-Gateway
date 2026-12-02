@@ -1,0 +1,42 @@
+{
+  "pools": [
+    {
+      "name": "backend",
+      "instances": [
+        { "url": "http://mockbackend:9000" }
+      ],
+      "health_check": {
+        "enabled": true,
+        "path": "/healthz",
+        "interval": "2s",
+        "timeout": "1s",
+        "unhealthy_threshold": 2,
+        "healthy_threshold": 1
+      }
+    }
+  ],
+  "policies": [
+    {
+      "id": "compose_tb",
+      "algorithm": "token_bucket",
+      "limit": 50,
+      "per": "1s",
+      "burst": 20
+    }
+  ],
+  "api_keys": [
+    {
+      "key_sha256": "b15d57ed82a0b3fb74ea0a8319547a3377c2888f773019de2e5c8f7466cfe709",
+      "policy": "compose_tb",
+      "label": "compose-demo"
+    }
+  ],
+  "routes": [
+    {
+      "id": "api-default",
+      "path_prefix": "/api",
+      "pool": "backend",
+      "policy": "compose_tb"
+    }
+  ]
+}

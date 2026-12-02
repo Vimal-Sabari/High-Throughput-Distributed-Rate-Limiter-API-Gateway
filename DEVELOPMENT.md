@@ -41,8 +41,16 @@ GATEWAY_TEST_REDIS_ADDR=127.0.0.1:6379 GATEWAY_TEST_REDIS_ALLOW_SCRIPT_FLUSH=1 g
 # 4. Run Redis Lua script benchmarks (with client + server commandstats + ZSET memory)
 GATEWAY_TEST_REDIS_ADDR=localhost:6379 go test -bench=. -benchmem -run=^$ ./internal/ratelimit/redisstore/
 
-# 5. Tear down local Redis
+# 5. Run multi-process integration suite (Unix/Linux; skips on Windows)
+GATEWAY_TEST_REDIS_ADDR=127.0.0.1:6379 go test -tags integration -count=5 -timeout 15m -v ./test/integration/...
+
+# 6. Tear down local Redis
 make redis-down
+
+# 7. Run 3-replica dev Compose stack + quotacheck verification
+make compose-up
+make quotacheck-compose
+make compose-down
 ```
 
 ## Third-Party Dependencies

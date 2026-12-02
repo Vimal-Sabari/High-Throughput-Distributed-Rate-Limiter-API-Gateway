@@ -37,7 +37,7 @@ func run() int {
 	application, err := app.New(cfg, logger)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "startup error:\n%v\n", err)
-		logger.Error("failed to initialize application", slog.Any("error", err))
+		logger.Error("failed to initialize application", slog.String("instance", cfg.InstanceID), slog.Any("error", err))
 		return 1
 	}
 	defer application.Close()
@@ -46,7 +46,7 @@ func run() int {
 	defer stopReload()
 
 	if err := application.Run(ctx); err != nil {
-		logger.Error("application stopped with error", slog.Any("error", err))
+		logger.Error("application stopped with error", slog.String("instance", cfg.InstanceID), slog.Any("error", err))
 		return 1
 	}
 

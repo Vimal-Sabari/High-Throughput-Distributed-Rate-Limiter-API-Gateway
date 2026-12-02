@@ -67,14 +67,29 @@ func BuildSnapshotWithOptions(cfg config.RoutesConfig, prev *Snapshot, logger *s
 	return BuildSnapshotWithConfig(cfg, prev, logger, 0, nil, opts...)
 }
 
-// BuildSnapshotWithConfig validates cfg, builds pools with health carryover, builds or reuses
-// policy limiters from prev, compiles the Matcher, and prepares the Snapshot's Checker.
+// BuildSnapshotWithConfig validates cfg and builds a Snapshot using local in-process limiters.
 func BuildSnapshotWithConfig(
 	cfg config.RoutesConfig,
 	prev *Snapshot,
 	logger *slog.Logger,
 	limiterMaxKeys int,
 	clk ratelimit.Clock,
+	opts ...upstream.CheckerOption,
+) (*Snapshot, error) {
+	return BuildSnapshotWithBackend(cfg, prev, logger, policy.BuildOptions{
+		Backend: config.LimiterBackendLocal,
+		MaxKeys: limiterMaxKeys,
+		Clock:   clk,
+	}, opts...)
+}
+
+// BuildSnapshotWithBackend validates cfg, builds pools with health carryover, builds policy
+// limiters according to policyOpts (local or Redis), compiles the Matcher, and prepares the Checker.
+func BuildSnapshotWithBackend(
+	cfg config.RoutesConfig,
+	prev *Snapshot,
+	logger *slog.Logger,
+	policyOpts policy.BuildOptions,
 	opts ...upstream.CheckerOption,
 ) (*Snapshot, error) {
 	if err := config.Validate(cfg); err != nil {
@@ -113,7 +128,7 @@ func BuildSnapshotWithConfig(
 	if prev != nil {
 		prevReg = prev.Registry
 	}
-	reg, err := policy.BuildRegistry(cfg, limiterMaxKeys, prevReg, clk)
+	reg, err := policy.BuildRegistryWithOptions(cfg, policyOpts, prevReg)
 	if err != nil {
 		return nil, fmt.Errorf("build policy registry: %w", err)
 	}

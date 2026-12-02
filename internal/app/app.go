@@ -12,6 +12,7 @@ import (
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/config"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/middleware"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/proxy"
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit/policy"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit/redisstore"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/router"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/server"
@@ -38,13 +39,42 @@ func New(cfg config.Config, logger *slog.Logger, checkerOpts ...upstream.Checker
 		// Fall back to a no-op logger rather than using a global or panicking.
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
+	if cfg.InstanceID != "" {
+		logger = logger.With(slog.String("instance", cfg.InstanceID))
+	}
+	if cfg.LimiterBackend == "" {
+		cfg.LimiterBackend = config.LimiterBackendLocal
+	}
+	if cfg.LimiterBackend == config.LimiterBackendRedis && cfg.Redis.Addr == "" {
+		return nil, fmt.Errorf("app: limiter backend %q requires GATEWAY_REDIS_ADDR", cfg.LimiterBackend)
+	}
+
+	var redisClient *redisstore.Client
+	if cfg.Redis.Addr != "" {
+		var err error
+		redisClient, err = initRedis(cfg.Redis, logger)
+		if err != nil {
+			return nil, err
+		}
+	}
 
 	routesCfg, err := config.LoadRoutesFile(cfg.RoutesFile)
 	if err != nil {
+		if redisClient != nil {
+			_ = redisClient.Close()
+		}
 		return nil, fmt.Errorf("app: load routes: %w", err)
 	}
-	initialSnap, err := router.BuildSnapshotWithConfig(routesCfg, nil, logger, cfg.LimiterMaxKeys, nil, checkerOpts...)
+	policyOpts := policy.BuildOptions{
+		Backend:     cfg.LimiterBackend,
+		MaxKeys:     cfg.LimiterMaxKeys,
+		RedisClient: redisClient,
+	}
+	initialSnap, err := router.BuildSnapshotWithBackend(routesCfg, nil, logger, policyOpts, checkerOpts...)
 	if err != nil {
+		if redisClient != nil {
+			_ = redisClient.Close()
+		}
 		return nil, fmt.Errorf("app: validate routes: %w", err)
 	}
 
@@ -54,16 +84,14 @@ func New(cfg config.Config, logger *slog.Logger, checkerOpts ...upstream.Checker
 	reverseProxy, err := proxy.New(cfg.Server.RequestTimeout, transport, logger)
 	if err != nil {
 		initialSnap.CloseAllLimiters()
+		if redisClient != nil {
+			_ = redisClient.Close()
+		}
 		return nil, fmt.Errorf("app: create reverse proxy: %w", err)
 	}
 
-	var redisClient *redisstore.Client
-	if cfg.Redis.Addr != "" {
-		redisClient, err = initRedis(cfg.Redis, logger)
-		if err != nil {
-			initialSnap.CloseAllLimiters()
-			return nil, err
-		}
+	if cfg.LimiterBackend == config.LimiterBackendRedis {
+		initialSnap.Registry.Preload(context.Background(), logger)
 	}
 
 	rateLimitedProxy := middleware.RateLimit(routePolicyLookup, cfg.TrustedProxies, logger)(reverseProxy)
@@ -156,6 +184,7 @@ func (a *App) Run(ctx context.Context) error {
 		"starting",
 		slog.String("listen_addr", a.cfg.Server.ListenAddr),
 		slog.String("routes_file", a.cfg.RoutesFile),
+		slog.String("limiter_backend", a.cfg.LimiterBackend),
 		slog.Int("routes", snap.RouteCount),
 		slog.Int("pools", snap.PoolCount),
 		slog.String("log_level", a.cfg.Log.Level),
@@ -214,7 +243,11 @@ func (a *App) Reload(ctx context.Context) error {
 	}
 
 	oldSnap := a.router.Snapshot()
-	newSnap, err := router.BuildSnapshotWithConfig(routesCfg, oldSnap, a.logger, a.cfg.LimiterMaxKeys, nil, a.checkerOpts...)
+	newSnap, err := router.BuildSnapshotWithBackend(routesCfg, oldSnap, a.logger, policy.BuildOptions{
+		Backend:     a.cfg.LimiterBackend,
+		MaxKeys:     a.cfg.LimiterMaxKeys,
+		RedisClient: a.redis,
+	}, a.checkerOpts...)
 	if err != nil {
 		a.logger.ErrorContext(
 			ctx,
@@ -223,6 +256,10 @@ func (a *App) Reload(ctx context.Context) error {
 			slog.Any("error", err),
 		)
 		return fmt.Errorf("reload routes: %w", err)
+	}
+
+	if a.cfg.LimiterBackend == config.LimiterBackendRedis {
+		newSnap.Registry.Preload(ctx, a.logger)
 	}
 
 	newSnap.StartCheckers()

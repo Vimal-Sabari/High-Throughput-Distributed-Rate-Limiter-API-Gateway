@@ -1,6 +1,6 @@
 # Gateway HTTP API Reference
 
-This document specifies gateway-owned endpoints, rate-limit headers, and all gateway-generated error responses as of **Module 07**.
+This document specifies gateway-owned endpoints, rate-limit headers, and all gateway-generated error responses as of **Module 10** (client-visible HTTP endpoints, headers, and status codes are unchanged from Module 07 when switching `GATEWAY_LIMITER_BACKEND=redis`; Redis outages continue returning the placeholder `503`).
 
 ## Gateway-Owned Endpoints
 

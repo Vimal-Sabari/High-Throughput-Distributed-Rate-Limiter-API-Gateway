@@ -20,8 +20,12 @@ import (
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/config"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/logging"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/middleware"
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/quotacheck"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit"
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit/policy"
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit/redisstore"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/router"
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/testutil/redistest"
 )
 
 type syncSafeBuffer struct {
@@ -400,5 +404,65 @@ func TestRateLimitConcurrency500Requests50Clients(t *testing.T) {
 	}
 	if hits.Load() != numClients*burst {
 		t.Fatalf("backend hits = %d, want %d", hits.Load(), numClients*burst)
+	}
+}
+
+func TestRateLimitTwoRedisRegistriesShareGlobalQuota(t *testing.T) {
+	c1, prefix := redistest.Connect(t)
+	c2, err := redisstore.New(c1.Config())
+	if err != nil {
+		t.Fatalf("redisstore.New c2: %v", err)
+	}
+	defer c2.Close()
+
+	cfg := config.RoutesConfig{
+		Pools: []config.PoolConfig{{Name: "p1", Instances: []config.InstanceConfig{{URL: "http://localhost:9001"}}}},
+		Policies: []config.PolicyConfig{
+			{ID: "dist_tb", Algorithm: "token_bucket", Limit: 10, Per: "1s", Burst: 10},
+		},
+		APIKeys: []config.APIKeyConfig{
+			{KeySHA256: sha256HexStr("shared-api-key"), Policy: "dist_tb", Label: "shared-label"},
+		},
+		Routes: []config.RouteConfig{
+			{ID: "api", PathPrefix: "/api", Pool: "p1", Policy: "dist_tb"},
+		},
+	}
+
+	buildReplica := func(client *redisstore.Client) http.Handler {
+		snap, err := router.BuildSnapshotWithBackend(cfg, nil, nil, policy.BuildOptions{
+			Backend:     config.LimiterBackendRedis,
+			RedisClient: client,
+		})
+		if err != nil {
+			t.Fatalf("BuildSnapshotWithBackend (prefix=%s): %v", prefix, err)
+		}
+		backend := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		})
+		limited := middleware.RateLimit(routeLookupFromCtx, nil, nil)(backend)
+		return router.New(snap, limited)
+	}
+
+	s1 := httptest.NewServer(buildReplica(c1))
+	defer s1.Close()
+	s2 := httptest.NewServer(buildReplica(c2))
+	defer s2.Close()
+
+	rep, err := quotacheck.Run(context.Background(), quotacheck.Config{
+		Targets:     []string{s1.URL, s2.URL},
+		Path:        "/api/test",
+		APIKey:      "shared-api-key",
+		Algo:        quotacheck.AlgoTokenBucket,
+		Burst:       10,
+		Rate:        10,
+		Per:         time.Second,
+		Duration:    1500 * time.Millisecond,
+		Concurrency: 8,
+	})
+	if err != nil {
+		t.Fatalf("quotacheck.Run: %v", err)
+	}
+	if rep.Verdict != "PASS" {
+		t.Fatalf("two-registry Redis middleware failed quotacheck: %+v", rep)
 	}
 }

@@ -2,12 +2,12 @@
 
 A Go-based distributed API gateway and rate limiter designed to enforce consistent per-client traffic policies across multiple gateway replicas backed by Redis, with explicit failure-handling semantics, circuit breaking, load shedding, and observability.
 
-> **Current status (Module 09):** Atomic Redis + Lua distributed limiters (`TokenBucketLimiter` and `SlidingWindowLimiter` implementing `ratelimit.Limiter` in `internal/ratelimit/redisstore`) are implemented as a tested library alongside bounded Redis connectivity, Cluster hash-tagged keys, lossless TTLs, error classification, and Docker Compose test tooling. HTTP request enforcement still runs on local in-process limiters; request-path wiring (Module 10), failure policies (Module 11), metrics, circuit breakers, and load shedding remain planned.
+> **Current status (Module 10):** Requests can now route through distributed Redis + Lua rate limiters behind `GATEWAY_LIMITER_BACKEND=redis` (or keep in-process limiters with `local`), tagged with `GATEWAY_INSTANCE_ID` logs, verified by `internal/quotacheck`, `cmd/quotacheck`, the `test/integration` multi-process suite, and an early 3-replica dev Compose stack. Fail-open/local fallback policies (Module 11), circuit breakers, load shedding, and metrics remain planned.
 
 ## Prerequisites
 
 - Go 1.26+ (minimum directive 1.22; `github.com/redis/go-redis/v9` added in Module 08)
-- `make` and Docker (optional, for `make redis-up` / `make test-redis`)
+- `make` and Docker (for `make redis-up`, `make test-redis`, and `make compose-up`)
 
 ## Quick Start
 
@@ -34,6 +34,27 @@ Place the resulting 64-character hex digest into `api_keys[].key_sha256` in your
 go run ./cmd/mockbackend -addr :9001
 go run ./cmd/mockbackend -addr :9002
 GATEWAY_ROUTES_FILE=configs/gateway.example.json go run ./cmd/gateway
+```
+
+### Multi-Replica Verification (`cmd/quotacheck` + Dev Compose)
+
+```sh
+# Start 3 gateway replicas (ports 8081, 8082, 8083) + Redis + mockbackend
+make compose-up
+
+# Verify combined quota enforcement across all 3 replicas
+make quotacheck-compose
+
+# Tear down the dev Compose stack
+make compose-down
+```
+
+You can also invoke `cmd/quotacheck` directly against any list of gateway URLs:
+
+```sh
+QUOTACHECK_API_KEY=compose-demo-key go run ./cmd/quotacheck \
+  -targets http://127.0.0.1:8081,http://127.0.0.1:8082,http://127.0.0.1:8083 \
+  -path /api/users -algo tb -burst 20 -rate 50 -per 1s -duration 5s -concurrency 12
 ```
 
 ### Test & Verify
@@ -96,7 +117,9 @@ See [configs/gateway.example.json](configs/gateway.example.json) for a full exam
 | --- | --- | --- | --- |
 | `GATEWAY_ROUTES_FILE` | *(required)* | Non-empty file path | Path to the JSON pools, policies, keys, and routes file. |
 | `GATEWAY_TRUSTED_PROXIES` | *(empty)* | Comma-separated IPv4/IPv6 CIDRs | Trusted proxy CIDRs allowed to supply `X-Forwarded-For` (rightmost-untrusted). Empty ignores `X-Forwarded-For`. |
-| `GATEWAY_LIMITER_MAX_KEYS` | `100000` | Integer `> 0` | Max tracked keys per policy limiter instance. |
+| `GATEWAY_LIMITER_MAX_KEYS` | `100000` | Integer `> 0` | Max tracked keys per local policy limiter instance. |
+| `GATEWAY_LIMITER_BACKEND` | `local` | `local` or `redis` | Rate-limiter backend (`redis` requires `GATEWAY_REDIS_ADDR`). |
+| `GATEWAY_INSTANCE_ID` | OS hostname (`"unknown"` fallback) | Matches `^[A-Za-z0-9._-]{1,64}$` | Instance identifier attached as `"instance"` to every app log line. |
 | `GATEWAY_LISTEN_ADDR` | `:8080` | `host:port` (numeric port `0`–`65535`) | HTTP server bind address. |
 | `GATEWAY_SHUTDOWN_TIMEOUT` | `15s` | Go duration `> 0` | Graceful drain deadline before forcing `Close()`. |
 | `GATEWAY_READ_HEADER_TIMEOUT` | `5s` | Go duration `> 0` | Max time to read client request headers. |
@@ -117,12 +140,12 @@ See [configs/gateway.example.json](configs/gateway.example.json) for a full exam
 | `GATEWAY_REDIS_DB` | `0` | Integer `>= 0` | Redis logical database index. |
 | `GATEWAY_REDIS_KEY_PREFIX` | `rl` | Matches `^[a-z0-9][a-z0-9_-]{0,31}$` | Namespace prefix for distributed rate-limit Redis keys. |
 | `GATEWAY_REDIS_POOL_SIZE` | `10 * GOMAXPROCS` | Integer `>= 1` | Maximum connections in the Redis client pool. |
-| `GATEWAY_REDIS_MIN_IDLE_CONNS` | `0` | Integer `0..POOL_SIZE` | Minimum idle connections retained in the Redis pool. |
-| `GATEWAY_REDIS_DIAL_TIMEOUT` | `1s` | Go duration `> 0` | TCP connect timeout to Redis. |
-| `GATEWAY_REDIS_READ_TIMEOUT` | `500ms` | Go duration `> 0` | Socket read timeout per Redis command. |
-| `GATEWAY_REDIS_WRITE_TIMEOUT` | `500ms` | Go duration `> 0` | Socket write timeout per Redis command. |
-| `GATEWAY_REDIS_POOL_TIMEOUT` | `250ms` | Go duration `> 0` | Max wait for a free connection from the Redis pool. |
-| `GATEWAY_REDIS_OP_TIMEOUT` | `200ms` | Go duration `> 0` | Per-operation context deadline applied by `redisstore.Client.OpContext`. |
+| `GATEWAY_REDIS_MIN_IDLE_CONNS` | `4` | Integer `0..POOL_SIZE` | Minimum idle connections retained in the Redis pool. |
+| `GATEWAY_REDIS_DIAL_TIMEOUT` | `200ms` | Go duration `> 0` | TCP connect timeout to Redis. |
+| `GATEWAY_REDIS_READ_TIMEOUT` | `50ms` | Go duration `> 0` | Socket read timeout per Redis command. |
+| `GATEWAY_REDIS_WRITE_TIMEOUT` | `50ms` | Go duration `> 0` | Socket write timeout per Redis command. |
+| `GATEWAY_REDIS_POOL_TIMEOUT` | `25ms` | Go duration `> 0` | Max wait for a free connection from the Redis pool. |
+| `GATEWAY_REDIS_OP_TIMEOUT` | `50ms` | Go duration `> 0` | Per-operation context deadline applied by `redisstore.Client.OpContext`. |
 | `GATEWAY_REDIS_REQUIRE_ON_START` | `false` | `true` or `false` | When `true` and `GATEWAY_REDIS_ADDR` is set, abort startup if the initial `PING` fails. |
 
 ## Documentation
@@ -131,6 +154,7 @@ See [configs/gateway.example.json](configs/gateway.example.json) for a full exam
 - [docs/ALGORITHMS.md](docs/ALGORITHMS.md): Token bucket vs. sliding window log math, memory measurements, and benchmarks.
 - [docs/REDIS.md](docs/REDIS.md): Redis key schema, lossless TTL formulas, error classification, and local test stack.
 - [docs/REDIS_SCRIPTS.md](docs/REDIS_SCRIPTS.md): Line-by-line annotated Lua scripts, atomicity, precision (`2^52` bound), and failover caveats.
+- [docs/DISTRIBUTED_LIMITING.md](docs/DISTRIBUTED_LIMITING.md): Multi-replica quota bounds, reload semantics, and Compose verification workflow.
 - [ARCHITECTURE.md](ARCHITECTURE.md): Request lifecycle, security choices, and limitations.
 - [DEVELOPMENT.md](DEVELOPMENT.md): Contributor workflow and coding standards.
 - [docs/PROGRESS.md](docs/PROGRESS.md): Module-by-module implementation tracker.

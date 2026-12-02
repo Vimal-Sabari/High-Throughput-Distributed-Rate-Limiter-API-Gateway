@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"os"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -17,10 +18,17 @@ import (
 )
 
 const (
+	// LimiterBackendLocal runs rate limiters in process memory (Module 05-07).
+	LimiterBackendLocal = "local"
+	// LimiterBackendRedis runs distributed Lua rate limiters backed by Redis (Module 09-10).
+	LimiterBackendRedis = "redis"
+
 	envListenAddr                  = "GATEWAY_LISTEN_ADDR"
 	envRoutesFile                  = "GATEWAY_ROUTES_FILE"
 	envTrustedProxies              = "GATEWAY_TRUSTED_PROXIES"
 	envLimiterMaxKeys              = "GATEWAY_LIMITER_MAX_KEYS"
+	envLimiterBackend              = "GATEWAY_LIMITER_BACKEND"
+	envInstanceID                  = "GATEWAY_INSTANCE_ID"
 	envShutdownTimeout             = "GATEWAY_SHUTDOWN_TIMEOUT"
 	envReadHeaderTimeout           = "GATEWAY_READ_HEADER_TIMEOUT"
 	envReadTimeout                 = "GATEWAY_READ_TIMEOUT"
@@ -76,7 +84,20 @@ const (
 	defaultRedisOpTimeout    = 50 * time.Millisecond
 )
 
-var redisKeyPrefixRegexp = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+var (
+	redisKeyPrefixRegexp = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+	instanceIDRegexp     = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+)
+
+// DefaultInstanceID resolves the default gateway instance identifier from the OS hostname,
+// falling back to "unknown" if hostname lookup fails or produces an invalid identifier.
+func DefaultInstanceID() string {
+	h, err := os.Hostname()
+	if err != nil || !instanceIDRegexp.MatchString(h) {
+		return "unknown"
+	}
+	return h
+}
 
 // ServerConfig holds HTTP server and request lifecycle timeout settings.
 type ServerConfig struct {
@@ -167,6 +188,8 @@ type Config struct {
 	RoutesFile     string
 	TrustedProxies []netip.Prefix
 	LimiterMaxKeys int
+	LimiterBackend string
+	InstanceID     string
 	Server         ServerConfig
 	Proxy          ProxyConfig
 	Log            LogConfig
@@ -176,8 +199,8 @@ type Config struct {
 // String returns a redacted representation of Config.
 func (c Config) String() string {
 	return fmt.Sprintf(
-		"{RoutesFile:%s TrustedProxies:%v LimiterMaxKeys:%d Server:%+v Proxy:%+v Log:%+v Redis:%s}",
-		c.RoutesFile, c.TrustedProxies, c.LimiterMaxKeys, c.Server, c.Proxy, c.Log, c.Redis.String(),
+		"{RoutesFile:%s TrustedProxies:%v LimiterMaxKeys:%d LimiterBackend:%s InstanceID:%s Server:%+v Proxy:%+v Log:%+v Redis:%s}",
+		c.RoutesFile, c.TrustedProxies, c.LimiterMaxKeys, c.LimiterBackend, c.InstanceID, c.Server, c.Proxy, c.Log, c.Redis.String(),
 	)
 }
 
@@ -191,6 +214,8 @@ func (c Config) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.String("routes_file", c.RoutesFile),
 		slog.Int("limiter_max_keys", c.LimiterMaxKeys),
+		slog.String("limiter_backend", c.LimiterBackend),
+		slog.String("instance_id", c.InstanceID),
 		slog.String("listen_addr", c.Server.ListenAddr),
 		slog.Any("redis", c.Redis),
 	)
@@ -205,6 +230,8 @@ func Load(getenv func(string) string) (Config, error) {
 
 	cfg := Config{
 		LimiterMaxKeys: defaultLimiterMaxKeys,
+		LimiterBackend: LimiterBackendLocal,
+		InstanceID:     DefaultInstanceID(),
 		Server: ServerConfig{
 			ListenAddr:        defaultListenAddr,
 			ShutdownTimeout:   defaultShutdownTimeout,
@@ -263,6 +290,23 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 
 	loadPositiveInt(getenv, envLimiterMaxKeys, &cfg.LimiterMaxKeys, &errs)
+
+	if v := getenv(envLimiterBackend); v != "" {
+		cfg.LimiterBackend = v
+	}
+	switch cfg.LimiterBackend {
+	case LimiterBackendLocal, LimiterBackendRedis:
+	default:
+		errs = append(errs, fmt.Errorf("%s=%q: must be one of %s, %s", envLimiterBackend, cfg.LimiterBackend, LimiterBackendLocal, LimiterBackendRedis))
+	}
+
+	if v := getenv(envInstanceID); v != "" {
+		if !instanceIDRegexp.MatchString(v) {
+			errs = append(errs, fmt.Errorf("%s=%q: must match ^[A-Za-z0-9._-]{1,64}$", envInstanceID, v))
+		} else {
+			cfg.InstanceID = v
+		}
+	}
 
 	loadDuration(getenv, envShutdownTimeout, &cfg.Server.ShutdownTimeout, &errs)
 	loadDuration(getenv, envReadHeaderTimeout, &cfg.Server.ReadHeaderTimeout, &errs)
@@ -344,6 +388,10 @@ func Load(getenv func(string) string) (Config, error) {
 		} else {
 			cfg.Redis.RequireOnStart = b
 		}
+	}
+
+	if cfg.LimiterBackend == LimiterBackendRedis && strings.TrimSpace(cfg.Redis.Addr) == "" {
+		errs = append(errs, fmt.Errorf("%s=%q requires %s to be set", envLimiterBackend, cfg.LimiterBackend, envRedisAddr))
 	}
 
 	if len(errs) > 0 {

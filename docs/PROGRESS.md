@@ -11,7 +11,7 @@
 | 07 | Rate-limit middleware, policies, API keys, and client IP extraction | Completed |
 | 08 | Redis client, key design, TTL and eviction strategy | Completed |
 | 09 | Atomic distributed token bucket & sliding window log (Redis + Lua) | Completed |
-| 10 | Distributed limiter wiring into gateway policy registry & middleware | Planned |
+| 10 | Multi-replica distributed backend wiring, `quotacheck`, and integration tests | Completed |
 | 11 | Redis health detector and fallback policies | Planned |
 | 12 | Per-instance circuit breaker and retry budgets | Planned |
 | 13 | Bounded concurrency, deadlines, and load shedding | Planned |

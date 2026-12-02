@@ -24,6 +24,8 @@ func defaultValidConfig(routesFile string) config.Config {
 	return config.Config{
 		RoutesFile:     routesFile,
 		LimiterMaxKeys: 100_000,
+		LimiterBackend: config.LimiterBackendLocal,
+		InstanceID:     config.DefaultInstanceID(),
 		Server: config.ServerConfig{
 			ListenAddr:        ":8080",
 			ShutdownTimeout:   15 * time.Second,
@@ -115,6 +117,8 @@ func TestLoadValid(t *testing.T) {
 				"GATEWAY_ROUTES_FILE":                      "prod-routes.json",
 				"GATEWAY_TRUSTED_PROXIES":                  "10.0.0.0/8, 192.168.0.0/16",
 				"GATEWAY_LIMITER_MAX_KEYS":                 "50000",
+				"GATEWAY_LIMITER_BACKEND":                  "redis",
+				"GATEWAY_INSTANCE_ID":                      "gw-prod-01.us-east",
 				"GATEWAY_SHUTDOWN_TIMEOUT":                 "20s",
 				"GATEWAY_READ_HEADER_TIMEOUT":              "2s",
 				"GATEWAY_READ_TIMEOUT":                     "10s",
@@ -149,6 +153,8 @@ func TestLoadValid(t *testing.T) {
 					netip.MustParsePrefix("192.168.0.0/16"),
 				},
 				LimiterMaxKeys: 50_000,
+				LimiterBackend: config.LimiterBackendRedis,
+				InstanceID:     "gw-prod-01.us-east",
 				Server: config.ServerConfig{
 					ListenAddr:        "0.0.0.0:8443",
 					ShutdownTimeout:   20 * time.Second,
@@ -330,6 +336,26 @@ func TestLoadInvalid(t *testing.T) {
 			name:        "invalid redis require on start",
 			env:         base(map[string]string{"GATEWAY_REDIS_REQUIRE_ON_START": "maybe"}),
 			wantSubstrs: []string{"GATEWAY_REDIS_REQUIRE_ON_START", "maybe"},
+		},
+		{
+			name:        "invalid limiter backend",
+			env:         base(map[string]string{"GATEWAY_LIMITER_BACKEND": "memcached"}),
+			wantSubstrs: []string{"GATEWAY_LIMITER_BACKEND", "memcached"},
+		},
+		{
+			name:        "redis backend without redis addr",
+			env:         base(map[string]string{"GATEWAY_LIMITER_BACKEND": "redis"}),
+			wantSubstrs: []string{"GATEWAY_LIMITER_BACKEND", "redis", "GATEWAY_REDIS_ADDR"},
+		},
+		{
+			name:        "invalid instance id with space",
+			env:         base(map[string]string{"GATEWAY_INSTANCE_ID": "gw 1"}),
+			wantSubstrs: []string{"GATEWAY_INSTANCE_ID", "gw 1"},
+		},
+		{
+			name:        "invalid instance id too long",
+			env:         base(map[string]string{"GATEWAY_INSTANCE_ID": strings.Repeat("a", 65)}),
+			wantSubstrs: []string{"GATEWAY_INSTANCE_ID"},
 		},
 		{
 			name: "multiple errors reported together",

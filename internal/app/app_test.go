@@ -777,3 +777,98 @@ func TestAppRedisStartupOptionalAndShutdown(t *testing.T) {
 		t.Fatalf("Redis password leaked in error: %v", err)
 	}
 }
+
+func TestAppInstanceIDLogAndRedisReloadRejection(t *testing.T) {
+	routesPath := filepath.Join(t.TempDir(), "routes.json")
+	writeRoutesJSON(t, routesPath, config.RoutesConfig{
+		Pools: []config.PoolConfig{
+			{Name: "users", Instances: []config.InstanceConfig{{URL: "http://127.0.0.1:9001"}}},
+		},
+		Policies: []config.PolicyConfig{
+			{ID: "free", Algorithm: "token_bucket", Limit: 10, Per: "1s", Burst: 5},
+		},
+		Routes: []config.RouteConfig{
+			{ID: "users", PathPrefix: "/users", Pool: "users", Policy: "free"},
+		},
+	})
+
+	// backend=redis without Redis addr rejected cleanly.
+	badCfg := baseAppConfig(routesPath)
+	badCfg.LimiterBackend = config.LimiterBackendRedis
+	if _, err := app.New(badCfg, nil); err == nil {
+		t.Fatal("expected error for backend=redis without Redis.Addr")
+	}
+
+	// backend=redis with RequireOnStart=false attaches instance id to every log line and
+	// rejects reloads that violate Redis limiter bounds while keeping the old snapshot intact.
+	closedAddr := closedTCPAddr(t)
+	cfg := baseAppConfig(routesPath)
+	cfg.LimiterBackend = config.LimiterBackendRedis
+	cfg.InstanceID = "gw-alpha-01"
+	cfg.Redis = config.RedisConfig{
+		Addr:         closedAddr,
+		KeyPrefix:    "rl",
+		PoolSize:     4,
+		DialTimeout:  50 * time.Millisecond,
+		ReadTimeout:  50 * time.Millisecond,
+		WriteTimeout: 50 * time.Millisecond,
+		PoolTimeout:  50 * time.Millisecond,
+		OpTimeout:    50 * time.Millisecond,
+	}
+
+	var logBuf syncBuffer
+	logger, err := logging.New(cfg.Log, &logBuf)
+	if err != nil {
+		t.Fatalf("logging.New: %v", err)
+	}
+	application, err := app.New(cfg, logger)
+	if err != nil {
+		t.Fatalf("app.New: %v", err)
+	}
+	defer application.Close()
+
+	// Write a reload file exceeding 2^52 TB bound -> Reload must fail and preserve old snapshot.
+	writeRoutesJSON(t, routesPath, config.RoutesConfig{
+		Pools: []config.PoolConfig{
+			{Name: "users", Instances: []config.InstanceConfig{{URL: "http://127.0.0.1:9001"}}},
+		},
+		Policies: []config.PolicyConfig{
+			{ID: "free", Algorithm: "token_bucket", Limit: 4_503_600, Per: "1s", Burst: 4_503_600},
+		},
+		Routes: []config.RouteConfig{
+			{ID: "users", PathPrefix: "/users", Pool: "users", Policy: "free"},
+		},
+	})
+
+	if err := application.Reload(context.Background()); err == nil {
+		t.Fatal("expected Reload failure on 2^52 policy violation")
+	}
+	pol, ok := application.Router().Snapshot().Registry.Policy("free")
+	if !ok || pol.Burst != 5 {
+		t.Fatalf("old snapshot policy lost after failed reload: ok=%v pol=%+v", ok, pol)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	errCh := make(chan error, 1)
+	go func() { errCh <- application.Run(ctx) }()
+	time.Sleep(30 * time.Millisecond)
+	cancel()
+	if runErr := <-errCh; runErr != nil {
+		t.Fatalf("Run: %v", runErr)
+	}
+
+	// Verify every JSON log line carries "instance":"gw-alpha-01".
+	lines := strings.Split(strings.TrimSpace(logBuf.String()), "\n")
+	if len(lines) < 3 {
+		t.Fatalf("expected multiple log lines, got %d:\n%s", len(lines), logBuf.String())
+	}
+	for i, line := range lines {
+		var obj map[string]any
+		if err := json.Unmarshal([]byte(line), &obj); err != nil {
+			t.Fatalf("log line %d invalid JSON %q: %v", i, line, err)
+		}
+		if got, _ := obj["instance"].(string); got != "gw-alpha-01" {
+			t.Fatalf("log line %d missing instance=gw-alpha-01: %s", i, line)
+		}
+	}
+}

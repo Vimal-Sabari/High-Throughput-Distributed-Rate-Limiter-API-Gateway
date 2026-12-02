@@ -1,0 +1,104 @@
+# Early development Compose stack for Module 10 multi-replica testing.
+# Not production-hardened (no TLS, TLS/Redis auth, resource limits, or frontend LB; see Module 18).
+services:
+  redis:
+    image: redis:7.4-alpine
+    container_name: gateway-dev-redis
+    ports:
+      - "6379:6379"
+    command: ["redis-server", "--appendonly", "no", "--save", ""]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  mockbackend:
+    build:
+      context: ../..
+      dockerfile: deployments/docker/Dockerfile
+    entrypoint: ["/usr/local/bin/mockbackend"]
+    command: ["-addr", ":9000"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9000/healthz"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
+
+  gateway-1:
+    build:
+      context: ../..
+      dockerfile: deployments/docker/Dockerfile
+    ports:
+      - "8081:8080"
+    volumes:
+      - ../../configs/gateway.compose.json:/etc/gateway/routes.json:ro
+    environment:
+      GATEWAY_LISTEN_ADDR: ":8080"
+      GATEWAY_ROUTES_FILE: "/etc/gateway/routes.json"
+      GATEWAY_LIMITER_BACKEND: "redis"
+      GATEWAY_REDIS_ADDR: "redis:6379"
+      GATEWAY_REDIS_REQUIRE_ON_START: "true"
+      GATEWAY_INSTANCE_ID: "gw-compose-1"
+    depends_on:
+      redis:
+        condition: service_healthy
+      mockbackend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
+
+  gateway-2:
+    build:
+      context: ../..
+      dockerfile: deployments/docker/Dockerfile
+    ports:
+      - "8082:8080"
+    volumes:
+      - ../../configs/gateway.compose.json:/etc/gateway/routes.json:ro
+    environment:
+      GATEWAY_LISTEN_ADDR: ":8080"
+      GATEWAY_ROUTES_FILE: "/etc/gateway/routes.json"
+      GATEWAY_LIMITER_BACKEND: "redis"
+      GATEWAY_REDIS_ADDR: "redis:6379"
+      GATEWAY_REDIS_REQUIRE_ON_START: "true"
+      GATEWAY_INSTANCE_ID: "gw-compose-2"
+    depends_on:
+      redis:
+        condition: service_healthy
+      mockbackend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
+
+  gateway-3:
+    build:
+      context: ../..
+      dockerfile: deployments/docker/Dockerfile
+    ports:
+      - "8083:8080"
+    volumes:
+      - ../../configs/gateway.compose.json:/etc/gateway/routes.json:ro
+    environment:
+      GATEWAY_LISTEN_ADDR: ":8080"
+      GATEWAY_ROUTES_FILE: "/etc/gateway/routes.json"
+      GATEWAY_LIMITER_BACKEND: "redis"
+      GATEWAY_REDIS_ADDR: "redis:6379"
+      GATEWAY_REDIS_REQUIRE_ON_START: "true"
+      GATEWAY_INSTANCE_ID: "gw-compose-3"
+    depends_on:
+      redis:
+        condition: service_healthy
+      mockbackend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
