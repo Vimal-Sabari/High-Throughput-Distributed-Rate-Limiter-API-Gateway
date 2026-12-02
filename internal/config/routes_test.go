@@ -548,3 +548,47 @@ func TestHealthCheckDecodeAndValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestPolicyIDFormatValidation(t *testing.T) {
+	validIDs := []string{"a", "free", "pro_tier-1", strings.Repeat("a", 64)}
+	for _, id := range validIDs {
+		t.Run("valid_"+id, func(t *testing.T) {
+			cfg := config.RoutesConfig{
+				Policies: []config.PolicyConfig{
+					{
+						ID:        id,
+						Algorithm: "sliding_window",
+						Limit:     10,
+						Window:    "1m",
+					},
+				},
+			}
+			if err := config.Validate(cfg); err != nil {
+				t.Fatalf("Validate() unexpected error for id %q: %v", id, err)
+			}
+		})
+	}
+
+	invalidIDs := []string{"Upper", "-leading", "_leading", "bad:char", "has space", strings.Repeat("a", 65)}
+	for _, id := range invalidIDs {
+		t.Run("invalid_"+id, func(t *testing.T) {
+			cfg := config.RoutesConfig{
+				Policies: []config.PolicyConfig{
+					{
+						ID:        id,
+						Algorithm: "sliding_window",
+						Limit:     10,
+						Window:    "1m",
+					},
+				},
+			}
+			err := config.Validate(cfg)
+			if err == nil {
+				t.Fatalf("Validate() expected error for id %q, got nil", id)
+			}
+			if !strings.Contains(err.Error(), "id") {
+				t.Errorf("error %q should mention id", err.Error())
+			}
+		})
+	}
+}

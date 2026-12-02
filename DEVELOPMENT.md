@@ -21,6 +21,15 @@ Work proceeds strictly module-by-module:
 | `make run` | Run `./cmd/gateway` locally with `go run`. |
 | `make run-backend` | Run `./cmd/mockbackend` locally on `:9000`. |
 | `make tidy` | Synchronize `go.mod` and `go.sum`. |
+| `make redis-up` | Start local Redis 7.4 test container (`deployments/compose/docker-compose.redis.yml`). |
+| `make redis-down` | Stop local Redis test container. |
+| `make test-redis` | Run Redis integration tests against `GATEWAY_TEST_REDIS_ADDR` (defaults to `127.0.0.1:6379`). |
+
+## Third-Party Dependencies
+
+- **`github.com/redis/go-redis/v9` (`v9.24.1`)** *(added in Module 08)*: Chosen over `rueidis` and `redigo` for stable `redis.Scripter` support (used by Module 09–10 Lua scripts), idiomatic `context.Context` propagation (`ContextTimeoutEnabled`), configurable pool/dial bounds, and wide ecosystem compatibility.
+  - **Alternatives considered:** `rueidis` (lower allocations and RESP3 client-side caching, steeper API surface not yet needed here) and `redigo` (lower-level connection handling without built-in Cluster/Scripter ergonomics).
+  - **Maintenance:** Pinned to an exact version in `go.mod`; verify with `go mod verify` during CI and review release notes before minor upgrades.
 
 ## Coding Standards
 

@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes the architecture of the High-Throughput Distributed Rate Limiter & API Gateway as of **Module 07**. In-process rate-limit enforcement, policy/key resolution, trusted-proxy IP extraction, dynamic routing, lock-free round-robin balancing, and active health checks are implemented; Redis + Lua distributed limiting, failure policies, circuit breakers, load shedding, and metrics remain **planned**.
+This document describes the architecture of the High-Throughput Distributed Rate Limiter & API Gateway as of **Module 08**. Redis connectivity, collision-safe key construction, lossless TTL math, error classification, in-process rate-limit enforcement, dynamic routing, lock-free round-robin balancing, and active health checks are implemented; Lua-backed distributed rate limiting, failure policies, circuit breakers, load shedding, and metrics remain **planned**.
 
 ## Implemented Request Lifecycle (Module 07)
 
@@ -80,6 +80,7 @@ Client
 | `internal/config`, `router`, `app` | **Implemented (Modules 01–07)** | Policy/API-key schema, snapshot registry integration, `GATEWAY_TRUSTED_PROXIES`, `GATEWAY_LIMITER_MAX_KEYS`. |
 | `internal/ratelimit/{tokenbucket,slidingwindow}` | **Implemented (Modules 05–06)** | Sharded local token-bucket and sliding-window-log limiters. |
 | `internal/upstream`, `proxy`, `server` | **Implemented (Modules 02–04)** | Round-robin balancing, active health checks, reverse proxy, graceful shutdown. |
-| Redis Store & Lua (`internal/ratelimit/redisstore`) | **Planned (Modules 08–10)** | Shared distributed rate-limit state across replicas. |
+| Redis Client, Keys & TTLs (`internal/ratelimit/redisstore`, `internal/testutil/redistest`) | **Implemented (Module 08)** | Bounded `go-redis/v9` pool, Cluster hash-tagged keys, lossless TTLs, error classification, startup ping, integration harness. |
+| Redis Lua Limiters (`internal/ratelimit/redisstore`) | **Planned (Modules 09–10)** | Atomic Lua token-bucket and sliding-window distributed `Limiter` implementations. |
 | Fallback Policies (`internal/ratelimit/fallback`) | **Planned (Module 11)** | Redis health detector, `fail_open`/`fail_closed`/`bounded_local`/leasing. |
 | Circuit Breaker, Load Shedding, Metrics | **Planned (Modules 12–15)** | Passive failure isolation, bounded concurrency, Prometheus + Grafana. |

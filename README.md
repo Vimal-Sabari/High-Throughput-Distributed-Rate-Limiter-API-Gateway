@@ -2,12 +2,12 @@
 
 A Go-based distributed API gateway and rate limiter designed to enforce consistent per-client traffic policies across multiple gateway replicas backed by Redis, with explicit failure-handling semantics, circuit breaking, load shedding, and observability.
 
-> **Current status (Module 07):** In-process rate-limit middleware (`token_bucket` and `sliding_window`), per-route and per-API-key policy resolution, `cmd/hashkey`, trusted-proxy-aware client IP extraction, `429` + IETF `RateLimit-*` headers, and policy-preserving `SIGHUP` reloads. Distributed Redis + Lua enforcement, failure policies, metrics, circuit breakers, and load shedding remain planned.
+> **Current status (Module 08):** Bounded-latency Redis client integration (`go-redis/v9`), collision-safe Cluster hash-tagged keys, lossless TTL helpers, error classification, `GATEWAY_REDIS_*` configuration (with secret redaction), Docker Compose Redis test stack, and startup/shutdown hooks. Local in-process rate-limit middleware (`token_bucket` and `sliding_window`), per-route and per-API-key policy resolution, `cmd/hashkey`, trusted-proxy client IP extraction, and `SIGHUP` reloads remain active; Redis + Lua enforcement, failure policies, metrics, circuit breakers, and load shedding remain planned.
 
 ## Prerequisites
 
-- Go 1.25+ (minimum directive 1.22; standard library only in Modules 01–07)
-- `make` (optional, for convenience targets)
+- Go 1.26+ (minimum directive 1.22; `github.com/redis/go-redis/v9` added in Module 08)
+- `make` and Docker (optional, for `make redis-up` / `make test-redis`)
 
 ## Quick Start
 
@@ -86,7 +86,7 @@ See [configs/gateway.example.json](configs/gateway.example.json) for a full exam
 }
 ```
 
-- **`policies`**: Unique `id`; `algorithm` in `{"token_bucket", "sliding_window"}`. `token_bucket` requires `limit > 0`, `per > 0`, `burst >= 1`; `sliding_window` requires `limit >= 1`, `window > 0`.
+- **`policies`**: Unique `id` matching `^[a-z0-9][a-z0-9_-]{0,63}$`; `algorithm` in `{"token_bucket", "sliding_window"}`. `token_bucket` requires `limit > 0`, `per > 0`, `burst >= 1`; `sliding_window` requires `limit >= 1`, `window > 0`.
 - **`api_keys`**: `key_sha256` (64-char hex, unique), existing `policy`, non-empty unique `label`. Unknown/empty/oversized `X-API-Key` requests fail with `401` and never fall back to IP limiting.
 - **`routes[].policy`** *(optional)*: Default policy for anonymous/IP clients on that route; routes without `policy` are not rate limited for anonymous requests.
 
@@ -112,11 +112,24 @@ See [configs/gateway.example.json](configs/gateway.example.json) for a full exam
 | `GATEWAY_UPSTREAM_MAX_IDLE_CONNS_PER_HOST` | `128` | Integer `> 0` | Pooled idle connections kept per upstream host (Go default is `2`). |
 | `GATEWAY_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` | Minimum structured log level. |
 | `GATEWAY_LOG_FORMAT` | `json` | `json`, `text` | Structured log output format (`log/slog`). |
+| `GATEWAY_REDIS_ADDR` | *(empty — disabled)* | Empty or `host:port` | Optional Redis server address (`host:port`). Empty disables Redis client initialization. |
+| `GATEWAY_REDIS_PASSWORD` | *(empty)* | Any string | Redis `AUTH` password (redacted from logs, `%v`/`%+v`, and error outputs). |
+| `GATEWAY_REDIS_DB` | `0` | Integer `>= 0` | Redis logical database index. |
+| `GATEWAY_REDIS_KEY_PREFIX` | `rl` | Matches `^[a-z0-9][a-z0-9_-]{0,31}$` | Namespace prefix for distributed rate-limit Redis keys. |
+| `GATEWAY_REDIS_POOL_SIZE` | `10 * GOMAXPROCS` | Integer `>= 1` | Maximum connections in the Redis client pool. |
+| `GATEWAY_REDIS_MIN_IDLE_CONNS` | `0` | Integer `0..POOL_SIZE` | Minimum idle connections retained in the Redis pool. |
+| `GATEWAY_REDIS_DIAL_TIMEOUT` | `1s` | Go duration `> 0` | TCP connect timeout to Redis. |
+| `GATEWAY_REDIS_READ_TIMEOUT` | `500ms` | Go duration `> 0` | Socket read timeout per Redis command. |
+| `GATEWAY_REDIS_WRITE_TIMEOUT` | `500ms` | Go duration `> 0` | Socket write timeout per Redis command. |
+| `GATEWAY_REDIS_POOL_TIMEOUT` | `250ms` | Go duration `> 0` | Max wait for a free connection from the Redis pool. |
+| `GATEWAY_REDIS_OP_TIMEOUT` | `200ms` | Go duration `> 0` | Per-operation context deadline applied by `redisstore.Client.OpContext`. |
+| `GATEWAY_REDIS_REQUIRE_ON_START` | `false` | `true` or `false` | When `true` and `GATEWAY_REDIS_ADDR` is set, abort startup if the initial `PING` fails. |
 
 ## Documentation
 
 - [docs/API.md](docs/API.md): Gateway endpoints, `RateLimit-*` headers, and error codes (`401`, `404`, `429`, `502`, `503`, `504`).
 - [docs/ALGORITHMS.md](docs/ALGORITHMS.md): Token bucket vs. sliding window log math, memory measurements, and benchmarks.
+- [docs/REDIS.md](docs/REDIS.md): Redis key schema, lossless TTL formulas, error classification, and local test stack.
 - [ARCHITECTURE.md](ARCHITECTURE.md): Request lifecycle, security choices, and limitations.
 - [DEVELOPMENT.md](DEVELOPMENT.md): Contributor workflow and coding standards.
 - [docs/PROGRESS.md](docs/PROGRESS.md): Module-by-module implementation tracker.

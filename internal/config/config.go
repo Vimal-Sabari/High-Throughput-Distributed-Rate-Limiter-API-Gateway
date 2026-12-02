@@ -4,8 +4,11 @@ package config
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/netip"
+	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -33,6 +36,19 @@ const (
 	envUpstreamMaxIdleConns        = "GATEWAY_UPSTREAM_MAX_IDLE_CONNS"
 	envUpstreamMaxIdleConnsPerHost = "GATEWAY_UPSTREAM_MAX_IDLE_CONNS_PER_HOST"
 
+	envRedisAddr           = "GATEWAY_REDIS_ADDR"
+	envRedisPassword       = "GATEWAY_REDIS_PASSWORD"
+	envRedisDB             = "GATEWAY_REDIS_DB"
+	envRedisKeyPrefix      = "GATEWAY_REDIS_KEY_PREFIX"
+	envRedisPoolSize       = "GATEWAY_REDIS_POOL_SIZE"
+	envRedisMinIdleConns   = "GATEWAY_REDIS_MIN_IDLE_CONNS"
+	envRedisDialTimeout    = "GATEWAY_REDIS_DIAL_TIMEOUT"
+	envRedisReadTimeout    = "GATEWAY_REDIS_READ_TIMEOUT"
+	envRedisWriteTimeout   = "GATEWAY_REDIS_WRITE_TIMEOUT"
+	envRedisPoolTimeout    = "GATEWAY_REDIS_POOL_TIMEOUT"
+	envRedisOpTimeout      = "GATEWAY_REDIS_OP_TIMEOUT"
+	envRedisRequireOnStart = "GATEWAY_REDIS_REQUIRE_ON_START"
+
 	defaultListenAddr                  = ":8080"
 	defaultLimiterMaxKeys              = 100_000
 	defaultShutdownTimeout             = 15 * time.Second
@@ -49,7 +65,18 @@ const (
 	defaultUpstreamIdleConnTimeout     = 90 * time.Second
 	defaultUpstreamMaxIdleConns        = 512
 	defaultUpstreamMaxIdleConnsPerHost = 128
+
+	defaultRedisDB           = 0
+	defaultRedisKeyPrefix    = "rl"
+	defaultRedisMinIdleConns = 4
+	defaultRedisDialTimeout  = 200 * time.Millisecond
+	defaultRedisReadTimeout  = 50 * time.Millisecond
+	defaultRedisWriteTimeout = 50 * time.Millisecond
+	defaultRedisPoolTimeout  = 25 * time.Millisecond
+	defaultRedisOpTimeout    = 50 * time.Millisecond
 )
+
+var redisKeyPrefixRegexp = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 
 // ServerConfig holds HTTP server and request lifecycle timeout settings.
 type ServerConfig struct {
@@ -78,6 +105,63 @@ type LogConfig struct {
 	Format string
 }
 
+// RedisConfig holds Redis client connection, pool, and timeout settings.
+// Password is redacted in String, Format, and LogValue so secrets never leak.
+type RedisConfig struct {
+	Addr           string
+	Password       string
+	DB             int
+	KeyPrefix      string
+	PoolSize       int
+	MinIdleConns   int
+	DialTimeout    time.Duration
+	ReadTimeout    time.Duration
+	WriteTimeout   time.Duration
+	PoolTimeout    time.Duration
+	OpTimeout      time.Duration
+	RequireOnStart bool
+}
+
+// String returns a redacted representation of RedisConfig.
+func (r RedisConfig) String() string {
+	return fmt.Sprintf(
+		"{Addr:%s Password:%s DB:%d KeyPrefix:%s PoolSize:%d MinIdleConns:%d DialTimeout:%s ReadTimeout:%s WriteTimeout:%s PoolTimeout:%s OpTimeout:%s RequireOnStart:%t}",
+		r.Addr, redactedPassword(r.Password), r.DB, r.KeyPrefix,
+		r.PoolSize, r.MinIdleConns, r.DialTimeout, r.ReadTimeout,
+		r.WriteTimeout, r.PoolTimeout, r.OpTimeout, r.RequireOnStart,
+	)
+}
+
+// Format implements fmt.Formatter so %v, %+v, %#v, and %s always redact Password.
+func (r RedisConfig) Format(f fmt.State, _ rune) {
+	_, _ = fmt.Fprint(f, r.String())
+}
+
+// LogValue implements slog.LogValuer so structured logs always redact Password.
+func (r RedisConfig) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("addr", r.Addr),
+		slog.String("password", redactedPassword(r.Password)),
+		slog.Int("db", r.DB),
+		slog.String("key_prefix", r.KeyPrefix),
+		slog.Int("pool_size", r.PoolSize),
+		slog.Int("min_idle_conns", r.MinIdleConns),
+		slog.Duration("dial_timeout", r.DialTimeout),
+		slog.Duration("read_timeout", r.ReadTimeout),
+		slog.Duration("write_timeout", r.WriteTimeout),
+		slog.Duration("pool_timeout", r.PoolTimeout),
+		slog.Duration("op_timeout", r.OpTimeout),
+		slog.Bool("require_on_start", r.RequireOnStart),
+	)
+}
+
+func redactedPassword(pw string) string {
+	if pw == "" {
+		return ""
+	}
+	return "[REDACTED]"
+}
+
 // Config holds the complete validated configuration for the gateway.
 type Config struct {
 	RoutesFile     string
@@ -86,6 +170,30 @@ type Config struct {
 	Server         ServerConfig
 	Proxy          ProxyConfig
 	Log            LogConfig
+	Redis          RedisConfig
+}
+
+// String returns a redacted representation of Config.
+func (c Config) String() string {
+	return fmt.Sprintf(
+		"{RoutesFile:%s TrustedProxies:%v LimiterMaxKeys:%d Server:%+v Proxy:%+v Log:%+v Redis:%s}",
+		c.RoutesFile, c.TrustedProxies, c.LimiterMaxKeys, c.Server, c.Proxy, c.Log, c.Redis.String(),
+	)
+}
+
+// Format implements fmt.Formatter so %v, %+v, %#v, and %s always redact Redis secrets.
+func (c Config) Format(f fmt.State, _ rune) {
+	_, _ = fmt.Fprint(f, c.String())
+}
+
+// LogValue implements slog.LogValuer so structured logs always redact Redis secrets.
+func (c Config) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("routes_file", c.RoutesFile),
+		slog.Int("limiter_max_keys", c.LimiterMaxKeys),
+		slog.String("listen_addr", c.Server.ListenAddr),
+		slog.Any("redis", c.Redis),
+	)
 }
 
 // Load reads configuration using getenv, applies defaults, and validates every field.
@@ -118,6 +226,17 @@ func Load(getenv func(string) string) (Config, error) {
 			Level:  defaultLogLevel,
 			Format: defaultLogFormat,
 		},
+		Redis: RedisConfig{
+			DB:           defaultRedisDB,
+			KeyPrefix:    defaultRedisKeyPrefix,
+			PoolSize:     10 * runtime.GOMAXPROCS(0),
+			MinIdleConns: defaultRedisMinIdleConns,
+			DialTimeout:  defaultRedisDialTimeout,
+			ReadTimeout:  defaultRedisReadTimeout,
+			WriteTimeout: defaultRedisWriteTimeout,
+			PoolTimeout:  defaultRedisPoolTimeout,
+			OpTimeout:    defaultRedisOpTimeout,
+		},
 	}
 
 	var errs []error
@@ -125,7 +244,7 @@ func Load(getenv func(string) string) (Config, error) {
 	if v := getenv(envListenAddr); v != "" {
 		cfg.Server.ListenAddr = v
 	}
-	if err := validateListenAddr(cfg.Server.ListenAddr); err != nil {
+	if err := validateHostPort(envListenAddr, cfg.Server.ListenAddr); err != nil {
 		errs = append(errs, err)
 	}
 
@@ -184,6 +303,49 @@ func Load(getenv func(string) string) (Config, error) {
 		errs = append(errs, fmt.Errorf("%s=%q: must be one of json, text", envLogFormat, cfg.Log.Format))
 	}
 
+	// Redis settings (validated even when Addr is empty so misconfigured defaults/overrides fail early).
+	cfg.Redis.Addr = getenv(envRedisAddr)
+	if cfg.Redis.Addr != "" {
+		if err := validateHostPort(envRedisAddr, cfg.Redis.Addr); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	cfg.Redis.Password = getenv(envRedisPassword)
+
+	loadBoundedInt(getenv, envRedisDB, 0, 15, &cfg.Redis.DB, &errs)
+
+	if v := getenv(envRedisKeyPrefix); v != "" {
+		cfg.Redis.KeyPrefix = v
+	}
+	if !redisKeyPrefixRegexp.MatchString(cfg.Redis.KeyPrefix) {
+		errs = append(errs, fmt.Errorf("%s=%q: must match ^[a-z0-9][a-z0-9_-]{0,31}$", envRedisKeyPrefix, cfg.Redis.KeyPrefix))
+	}
+
+	poolSizeOK := loadPositiveInt(getenv, envRedisPoolSize, &cfg.Redis.PoolSize, &errs)
+	minIdleOK := loadBoundedInt(getenv, envRedisMinIdleConns, 0, 1_000_000, &cfg.Redis.MinIdleConns, &errs)
+	if poolSizeOK && minIdleOK && cfg.Redis.MinIdleConns > cfg.Redis.PoolSize {
+		errs = append(errs, fmt.Errorf(
+			"%s=%d must be <= %s=%d",
+			envRedisMinIdleConns, cfg.Redis.MinIdleConns,
+			envRedisPoolSize, cfg.Redis.PoolSize,
+		))
+	}
+
+	loadDuration(getenv, envRedisDialTimeout, &cfg.Redis.DialTimeout, &errs)
+	loadDuration(getenv, envRedisReadTimeout, &cfg.Redis.ReadTimeout, &errs)
+	loadDuration(getenv, envRedisWriteTimeout, &cfg.Redis.WriteTimeout, &errs)
+	loadDuration(getenv, envRedisPoolTimeout, &cfg.Redis.PoolTimeout, &errs)
+	loadDuration(getenv, envRedisOpTimeout, &cfg.Redis.OpTimeout, &errs)
+
+	if v := getenv(envRedisRequireOnStart); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s=%q: invalid boolean: %w", envRedisRequireOnStart, v, err))
+		} else {
+			cfg.Redis.RequireOnStart = b
+		}
+	}
+
 	if len(errs) > 0 {
 		return Config{}, errors.Join(errs...)
 	}
@@ -209,33 +371,52 @@ func loadDuration(getenv func(string) string, envName string, target *time.Durat
 	return true
 }
 
-func loadPositiveInt(getenv func(string) string, envName string, target *int, errs *[]error) {
+func loadPositiveInt(getenv func(string) string, envName string, target *int, errs *[]error) bool {
 	v := getenv(envName)
 	if v == "" {
-		return
+		return true
 	}
 	n, err := strconv.Atoi(v)
 	if err != nil {
 		*errs = append(*errs, fmt.Errorf("%s=%q: invalid integer: %w", envName, v, err))
-		return
+		return false
 	}
 	if n <= 0 {
 		*errs = append(*errs, fmt.Errorf("%s=%q: value must be greater than 0", envName, v))
-		return
+		return false
 	}
 	*target = n
+	return true
 }
 
-func validateListenAddr(addr string) error {
+func loadBoundedInt(getenv func(string) string, envName string, minVal, maxVal int, target *int, errs *[]error) bool {
+	v := getenv(envName)
+	if v == "" {
+		return true
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		*errs = append(*errs, fmt.Errorf("%s=%q: invalid integer: %w", envName, v, err))
+		return false
+	}
+	if n < minVal || n > maxVal {
+		*errs = append(*errs, fmt.Errorf("%s=%q: value must be between %d and %d", envName, v, minVal, maxVal))
+		return false
+	}
+	*target = n
+	return true
+}
+
+func validateHostPort(envName, addr string) error {
 	_, portStr, err := net.SplitHostPort(addr)
 	if err != nil {
-		return fmt.Errorf("%s=%q: invalid listen address: %w", envListenAddr, addr, err)
+		return fmt.Errorf("%s=%q: invalid address: %w", envName, addr, err)
 	}
 
 	// ParseUint with base 10 and 16-bit width enforces digits-only in [0, 65535]
 	// and rejects signs like "+80" that strconv.Atoi would accept.
 	if _, err := strconv.ParseUint(portStr, 10, 16); err != nil {
-		return fmt.Errorf("%s=%q: port %q must be a numeric value in 0-65535: %w", envListenAddr, addr, portStr, err)
+		return fmt.Errorf("%s=%q: port %q must be a numeric value in 0-65535: %w", envName, addr, portStr, err)
 	}
 
 	return nil

@@ -1,4 +1,4 @@
-.PHONY: build test race vet fmt run run-backend tidy
+.PHONY: build test race vet fmt run run-backend tidy redis-up redis-down test-redis
 
 BINARY := bin/gateway
 MOCK_BINARY := bin/mockbackend
@@ -34,3 +34,12 @@ run-backend:
 
 tidy:
 	go mod tidy
+
+redis-up:
+	docker compose -f deployments/compose/docker-compose.redis.yml up -d --wait
+
+redis-down:
+	docker compose -f deployments/compose/docker-compose.redis.yml down
+
+test-redis:
+	GATEWAY_TEST_REDIS_ADDR=$${GATEWAY_TEST_REDIS_ADDR:-127.0.0.1:6379} go test -race -count=1 ./internal/ratelimit/redisstore/... ./internal/app/...

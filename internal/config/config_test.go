@@ -1,8 +1,12 @@
 package config_test
 
 import (
+	"bytes"
+	"fmt"
+	"log/slog"
 	"net/netip"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -40,6 +44,17 @@ func defaultValidConfig(routesFile string) config.Config {
 		Log: config.LogConfig{
 			Level:  "info",
 			Format: "json",
+		},
+		Redis: config.RedisConfig{
+			DB:           0,
+			KeyPrefix:    "rl",
+			PoolSize:     10 * runtime.GOMAXPROCS(0),
+			MinIdleConns: 4,
+			DialTimeout:  200 * time.Millisecond,
+			ReadTimeout:  50 * time.Millisecond,
+			WriteTimeout: 50 * time.Millisecond,
+			PoolTimeout:  25 * time.Millisecond,
+			OpTimeout:    50 * time.Millisecond,
 		},
 	}
 }
@@ -114,6 +129,18 @@ func TestLoadValid(t *testing.T) {
 				"GATEWAY_UPSTREAM_MAX_IDLE_CONNS_PER_HOST": "64",
 				"GATEWAY_LOG_LEVEL":                        "debug",
 				"GATEWAY_LOG_FORMAT":                       "text",
+				"GATEWAY_REDIS_ADDR":                       "127.0.0.1:6379",
+				"GATEWAY_REDIS_PASSWORD":                   "super-secret-pw",
+				"GATEWAY_REDIS_DB":                         "3",
+				"GATEWAY_REDIS_KEY_PREFIX":                 "gw_rl-1",
+				"GATEWAY_REDIS_POOL_SIZE":                  "32",
+				"GATEWAY_REDIS_MIN_IDLE_CONNS":             "8",
+				"GATEWAY_REDIS_DIAL_TIMEOUT":               "300ms",
+				"GATEWAY_REDIS_READ_TIMEOUT":               "80ms",
+				"GATEWAY_REDIS_WRITE_TIMEOUT":              "90ms",
+				"GATEWAY_REDIS_POOL_TIMEOUT":               "40ms",
+				"GATEWAY_REDIS_OP_TIMEOUT":                 "100ms",
+				"GATEWAY_REDIS_REQUIRE_ON_START":           "true",
 			},
 			want: config.Config{
 				RoutesFile: "prod-routes.json",
@@ -142,6 +169,20 @@ func TestLoadValid(t *testing.T) {
 				Log: config.LogConfig{
 					Level:  "debug",
 					Format: "text",
+				},
+				Redis: config.RedisConfig{
+					Addr:           "127.0.0.1:6379",
+					Password:       "super-secret-pw",
+					DB:             3,
+					KeyPrefix:      "gw_rl-1",
+					PoolSize:       32,
+					MinIdleConns:   8,
+					DialTimeout:    300 * time.Millisecond,
+					ReadTimeout:    80 * time.Millisecond,
+					WriteTimeout:   90 * time.Millisecond,
+					PoolTimeout:    40 * time.Millisecond,
+					OpTimeout:      100 * time.Millisecond,
+					RequireOnStart: true,
 				},
 			},
 		},
@@ -258,6 +299,39 @@ func TestLoadInvalid(t *testing.T) {
 			wantSubstrs: []string{"GATEWAY_LIMITER_MAX_KEYS", "0"},
 		},
 		{
+			name:        "invalid redis addr",
+			env:         base(map[string]string{"GATEWAY_REDIS_ADDR": "localhost"}),
+			wantSubstrs: []string{"GATEWAY_REDIS_ADDR", "localhost"},
+		},
+		{
+			name:        "redis db out of range",
+			env:         base(map[string]string{"GATEWAY_REDIS_DB": "16"}),
+			wantSubstrs: []string{"GATEWAY_REDIS_DB", "16"},
+		},
+		{
+			name:        "invalid redis key prefix",
+			env:         base(map[string]string{"GATEWAY_REDIS_KEY_PREFIX": "-BadPrefix"}),
+			wantSubstrs: []string{"GATEWAY_REDIS_KEY_PREFIX", "-BadPrefix"},
+		},
+		{
+			name: "redis min idle exceeds pool size",
+			env: base(map[string]string{
+				"GATEWAY_REDIS_POOL_SIZE":      "2",
+				"GATEWAY_REDIS_MIN_IDLE_CONNS": "4",
+			}),
+			wantSubstrs: []string{"GATEWAY_REDIS_MIN_IDLE_CONNS", "GATEWAY_REDIS_POOL_SIZE"},
+		},
+		{
+			name:        "invalid redis op timeout",
+			env:         base(map[string]string{"GATEWAY_REDIS_OP_TIMEOUT": "0s"}),
+			wantSubstrs: []string{"GATEWAY_REDIS_OP_TIMEOUT", "0s"},
+		},
+		{
+			name:        "invalid redis require on start",
+			env:         base(map[string]string{"GATEWAY_REDIS_REQUIRE_ON_START": "maybe"}),
+			wantSubstrs: []string{"GATEWAY_REDIS_REQUIRE_ON_START", "maybe"},
+		},
+		{
 			name: "multiple errors reported together",
 			env: map[string]string{
 				"GATEWAY_LISTEN_ADDR":                      ":70000",
@@ -301,5 +375,49 @@ func TestLoadNilGetenvFailsMissingRoutesFile(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "GATEWAY_ROUTES_FILE") {
 		t.Fatalf("error %q does not mention GATEWAY_ROUTES_FILE", err.Error())
+	}
+}
+
+func TestRedisPasswordRedactedInFmtLogsAndErrors(t *testing.T) {
+	const secret = "top-secret-redis-password-123!"
+	cfg, err := config.Load(mapGetenv(map[string]string{
+		"GATEWAY_ROUTES_FILE":    "routes.json",
+		"GATEWAY_REDIS_ADDR":     "127.0.0.1:6379",
+		"GATEWAY_REDIS_PASSWORD": secret,
+	}))
+	if err != nil {
+		t.Fatalf("Load unexpected error: %v", err)
+	}
+
+	formatted := []string{
+		fmt.Sprintf("%v", cfg),
+		fmt.Sprintf("%+v", cfg),
+		fmt.Sprintf("%#v", cfg),
+		fmt.Sprintf("%s", cfg),
+		fmt.Sprintf("%v", cfg.Redis),
+		fmt.Sprintf("%+v", cfg.Redis),
+	}
+	for i, s := range formatted {
+		if strings.Contains(s, secret) {
+			t.Fatalf("formatted[%d] leaked Redis password: %s", i, s)
+		}
+		if !strings.Contains(s, "[REDACTED]") {
+			t.Fatalf("formatted[%d] missing [REDACTED]: %s", i, s)
+		}
+	}
+
+	var logBuf bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logBuf, nil))
+	logger.Info("config loaded", slog.Any("config", cfg), slog.Any("redis", cfg.Redis))
+	if strings.Contains(logBuf.String(), secret) {
+		t.Fatalf("slog output leaked Redis password: %s", logBuf.String())
+	}
+
+	_, err = config.Load(mapGetenv(map[string]string{
+		"GATEWAY_REDIS_ADDR":     "invalid",
+		"GATEWAY_REDIS_PASSWORD": secret,
+	}))
+	if err == nil || strings.Contains(err.Error(), secret) {
+		t.Fatalf("error string leaked Redis password or was nil: %v", err)
 	}
 }

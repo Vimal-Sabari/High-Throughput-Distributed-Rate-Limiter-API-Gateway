@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/app"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/config"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/logging"
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit/redisstore"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/upstream"
 )
 
@@ -684,4 +686,94 @@ func TestAppReloadPolicyPreservationAndReset(t *testing.T) {
 		}(g)
 	}
 	wg.Wait()
+}
+
+func closedTCPAddr(t *testing.T) string {
+	t.Helper()
+	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("Listen: %v", err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+	return addr
+}
+
+func TestAppRedisStartupOptionalAndShutdown(t *testing.T) {
+	routesPath := filepath.Join(t.TempDir(), "routes.json")
+	writeRoutesJSON(t, routesPath, config.RoutesConfig{
+		Pools: []config.PoolConfig{
+			{Name: "users", Instances: []config.InstanceConfig{{URL: "http://127.0.0.1:9001"}}},
+		},
+		Routes: []config.RouteConfig{
+			{ID: "users", PathPrefix: "/users", Pool: "users"},
+		},
+	})
+
+	// Disabled when Addr is empty.
+	var noRedisBuf syncBuffer
+	noRedisLogger, err := logging.New(config.LogConfig{Level: "info", Format: "json"}, &noRedisBuf)
+	if err != nil {
+		t.Fatalf("logging.New: %v", err)
+	}
+	appNoRedis, err := app.New(baseAppConfig(routesPath), noRedisLogger)
+	if err != nil {
+		t.Fatalf("app.New without Redis: %v", err)
+	}
+	if appNoRedis.RedisClient() != nil {
+		t.Fatal("expected nil RedisClient when GATEWAY_REDIS_ADDR is empty")
+	}
+	appNoRedis.Close()
+
+	// Optional Redis down on startup logs warning, redacts secret, and closes cleanly on Close().
+	closedAddr := closedTCPAddr(t)
+	cfg := baseAppConfig(routesPath)
+	secret := "super-secret-redis-password"
+	cfg.Redis = config.RedisConfig{
+		Addr:           closedAddr,
+		Password:       secret,
+		DB:             0,
+		KeyPrefix:      "rl",
+		PoolSize:       4,
+		MinIdleConns:   0,
+		DialTimeout:    150 * time.Millisecond,
+		ReadTimeout:    150 * time.Millisecond,
+		WriteTimeout:   150 * time.Millisecond,
+		PoolTimeout:    150 * time.Millisecond,
+		OpTimeout:      150 * time.Millisecond,
+		RequireOnStart: false,
+	}
+
+	var logBuf syncBuffer
+	logger, err := logging.New(cfg.Log, &logBuf)
+	if err != nil {
+		t.Fatalf("logging.New: %v", err)
+	}
+	application, err := app.New(cfg, logger)
+	if err != nil {
+		t.Fatalf("app.New with RequireOnStart=false unexpected error: %v", err)
+	}
+	if application.RedisClient() == nil {
+		t.Fatal("expected non-nil RedisClient")
+	}
+	logs := logBuf.String()
+	if !strings.Contains(logs, "redis unavailable at startup") {
+		t.Fatalf("expected startup warning in logs, got %s", logs)
+	}
+	if strings.Contains(logs, secret) {
+		t.Fatalf("Redis password leaked in logs: %s", logs)
+	}
+
+	application.Close()
+	if err := application.RedisClient().Ping(context.Background()); !redisstore.IsKind(err, redisstore.KindUnavailable) {
+		t.Fatalf("Ping after App.Close() kind = %v (err=%v), want unavailable", redisstore.Classify(err), err)
+	}
+
+	// RequireOnStart=true aborts startup cleanly when Redis is unreachable.
+	cfg.Redis.RequireOnStart = true
+	if _, err := app.New(cfg, logger); err == nil {
+		t.Fatal("app.New with RequireOnStart=true expected error, got nil")
+	} else if strings.Contains(err.Error(), secret) {
+		t.Fatalf("Redis password leaked in error: %v", err)
+	}
 }

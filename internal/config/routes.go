@@ -8,11 +8,14 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/upstream"
 )
+
+var policyIDRegexp = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
 // InstanceConfig describes a single upstream backend instance in the routes file.
 type InstanceConfig struct {
@@ -236,6 +239,9 @@ func Validate(cfg RoutesConfig) error {
 			polLabel = fmt.Sprintf("policies[%d]", i)
 			errs = append(errs, fmt.Errorf("%s: policy id must not be empty", polLabel))
 		} else {
+			if !policyIDRegexp.MatchString(pol.ID) {
+				errs = append(errs, fmt.Errorf("policy %q: id must match ^[a-z0-9][a-z0-9_-]{0,63}$", pol.ID))
+			}
 			if _, exists := policyIDs[pol.ID]; exists {
 				errs = append(errs, fmt.Errorf("policy %q: duplicate policy id", pol.ID))
 			}
