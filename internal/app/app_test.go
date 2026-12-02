@@ -20,6 +20,7 @@ import (
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/app"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/config"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/logging"
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit/fallback"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit/redisstore"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/upstream"
 )
@@ -870,5 +871,65 @@ func TestAppInstanceIDLogAndRedisReloadRejection(t *testing.T) {
 		if got, _ := obj["instance"].(string); got != "gw-alpha-01" {
 			t.Fatalf("log line %d missing instance=gw-alpha-01: %s", i, line)
 		}
+	}
+}
+
+func TestAppFallbackDetectorSeedingExpectedReplicasAndLocalWarning(t *testing.T) {
+	routesPath := filepath.Join(t.TempDir(), "routes.json")
+	writeRoutesJSON(t, routesPath, config.RoutesConfig{
+		Pools: []config.PoolConfig{
+			{Name: "users", Instances: []config.InstanceConfig{{URL: "http://127.0.0.1:9001"}}},
+		},
+		Policies: []config.PolicyConfig{
+			{ID: "bl_pol", Algorithm: "token_bucket", Limit: 10, Per: "1s", Burst: 5, FailureMode: config.FailureModeBoundedLocal},
+		},
+		Routes: []config.RouteConfig{
+			{ID: "users", PathPrefix: "/users", Pool: "users", Policy: "bl_pol"},
+		},
+	})
+
+	// 1. backend=local accepts failure_mode even with ExpectedReplicas=0 and logs one warning listing affected policy IDs.
+	var localBuf syncBuffer
+	localLogger, _ := logging.New(config.LogConfig{Level: "info", Format: "json"}, &localBuf)
+	localCfg := baseAppConfig(routesPath)
+	localCfg.LimiterBackend = config.LimiterBackendLocal
+	appLocal, err := app.New(localCfg, localLogger)
+	if err != nil {
+		t.Fatalf("app.New local with failure_mode unexpected error: %v", err)
+	}
+	appLocal.Close()
+	if !strings.Contains(localBuf.String(), "no effect") || !strings.Contains(localBuf.String(), "bl_pol") {
+		t.Fatalf("expected startup warning listing bl_pol, got:\n%s", localBuf.String())
+	}
+
+	// 2. backend=redis with bounded_local requires ExpectedReplicas >= 1.
+	closedAddr := closedTCPAddr(t)
+	redisCfg := baseAppConfig(routesPath)
+	redisCfg.LimiterBackend = config.LimiterBackendRedis
+	redisCfg.Redis = config.RedisConfig{
+		Addr: closedAddr, KeyPrefix: "rl", PoolSize: 4,
+		DialTimeout: 50 * time.Millisecond, ReadTimeout: 50 * time.Millisecond,
+		WriteTimeout: 50 * time.Millisecond, PoolTimeout: 50 * time.Millisecond, OpTimeout: 50 * time.Millisecond,
+	}
+	if _, err := app.New(redisCfg, localLogger); err == nil {
+		t.Fatal("expected ExpectedReplicas error under backend=redis with bounded_local")
+	}
+
+	// 3. When Redis ping fails on startup (RequireOnStart=false), Detector starts Degraded immediately.
+	redisCfg.Fallback = config.FallbackConfig{
+		RedisFailureThreshold: 5,
+		RedisProbeInterval:    time.Second,
+		RedisProbeMaxInterval: 10 * time.Second,
+		ExpectedReplicas:      2,
+		SafetyPercent:         80,
+		LeaseTTL:              2 * time.Second,
+	}
+	appRedis, err := app.New(redisCfg, localLogger)
+	if err != nil {
+		t.Fatalf("app.New seeded degraded: %v", err)
+	}
+	defer appRedis.Close()
+	if appRedis.Detector() == nil || appRedis.Detector().State() != fallback.StateDegraded {
+		t.Fatalf("expected detector seeded Degraded on failed startup ping, got %v", appRedis.Detector())
 	}
 }

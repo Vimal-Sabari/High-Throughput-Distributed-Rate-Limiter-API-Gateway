@@ -57,6 +57,13 @@ const (
 	envRedisOpTimeout      = "GATEWAY_REDIS_OP_TIMEOUT"
 	envRedisRequireOnStart = "GATEWAY_REDIS_REQUIRE_ON_START"
 
+	envRedisFailureThreshold = "GATEWAY_REDIS_FAILURE_THRESHOLD"
+	envRedisProbeInterval    = "GATEWAY_REDIS_PROBE_INTERVAL"
+	envRedisProbeMaxInterval = "GATEWAY_REDIS_PROBE_MAX_INTERVAL"
+	envExpectedReplicas      = "GATEWAY_EXPECTED_REPLICAS"
+	envFallbackSafetyPercent = "GATEWAY_FALLBACK_SAFETY_PERCENT"
+	envLeaseTTL              = "GATEWAY_LEASE_TTL"
+
 	defaultListenAddr                  = ":8080"
 	defaultLimiterMaxKeys              = 100_000
 	defaultShutdownTimeout             = 15 * time.Second
@@ -82,6 +89,13 @@ const (
 	defaultRedisWriteTimeout = 50 * time.Millisecond
 	defaultRedisPoolTimeout  = 25 * time.Millisecond
 	defaultRedisOpTimeout    = 50 * time.Millisecond
+
+	defaultRedisFailureThreshold = 5
+	defaultRedisProbeInterval    = 1 * time.Second
+	defaultRedisProbeMaxInterval = 10 * time.Second
+	defaultExpectedReplicas      = 0
+	defaultFallbackSafetyPercent = 80
+	defaultLeaseTTL              = 2 * time.Second
 )
 
 var (
@@ -183,6 +197,17 @@ func redactedPassword(pw string) string {
 	return "[REDACTED]"
 }
 
+// FallbackConfig holds Redis outage detection, local fallback sizing, and lease parameters.
+// Defaults are initial values intended for load tuning in Module 17.
+type FallbackConfig struct {
+	RedisFailureThreshold int
+	RedisProbeInterval    time.Duration
+	RedisProbeMaxInterval time.Duration
+	ExpectedReplicas      int
+	SafetyPercent         int
+	LeaseTTL              time.Duration
+}
+
 // Config holds the complete validated configuration for the gateway.
 type Config struct {
 	RoutesFile     string
@@ -194,13 +219,14 @@ type Config struct {
 	Proxy          ProxyConfig
 	Log            LogConfig
 	Redis          RedisConfig
+	Fallback       FallbackConfig
 }
 
 // String returns a redacted representation of Config.
 func (c Config) String() string {
 	return fmt.Sprintf(
-		"{RoutesFile:%s TrustedProxies:%v LimiterMaxKeys:%d LimiterBackend:%s InstanceID:%s Server:%+v Proxy:%+v Log:%+v Redis:%s}",
-		c.RoutesFile, c.TrustedProxies, c.LimiterMaxKeys, c.LimiterBackend, c.InstanceID, c.Server, c.Proxy, c.Log, c.Redis.String(),
+		"{RoutesFile:%s TrustedProxies:%v LimiterMaxKeys:%d LimiterBackend:%s InstanceID:%s Server:%+v Proxy:%+v Log:%+v Redis:%s Fallback:%+v}",
+		c.RoutesFile, c.TrustedProxies, c.LimiterMaxKeys, c.LimiterBackend, c.InstanceID, c.Server, c.Proxy, c.Log, c.Redis.String(), c.Fallback,
 	)
 }
 
@@ -263,6 +289,14 @@ func Load(getenv func(string) string) (Config, error) {
 			WriteTimeout: defaultRedisWriteTimeout,
 			PoolTimeout:  defaultRedisPoolTimeout,
 			OpTimeout:    defaultRedisOpTimeout,
+		},
+		Fallback: FallbackConfig{
+			RedisFailureThreshold: defaultRedisFailureThreshold,
+			RedisProbeInterval:    defaultRedisProbeInterval,
+			RedisProbeMaxInterval: defaultRedisProbeMaxInterval,
+			ExpectedReplicas:      defaultExpectedReplicas,
+			SafetyPercent:         defaultFallbackSafetyPercent,
+			LeaseTTL:              defaultLeaseTTL,
 		},
 	}
 
@@ -393,6 +427,20 @@ func Load(getenv func(string) string) (Config, error) {
 	if cfg.LimiterBackend == LimiterBackendRedis && strings.TrimSpace(cfg.Redis.Addr) == "" {
 		errs = append(errs, fmt.Errorf("%s=%q requires %s to be set", envLimiterBackend, cfg.LimiterBackend, envRedisAddr))
 	}
+
+	loadPositiveInt(getenv, envRedisFailureThreshold, &cfg.Fallback.RedisFailureThreshold, &errs)
+	probeBaseOK := loadDuration(getenv, envRedisProbeInterval, &cfg.Fallback.RedisProbeInterval, &errs)
+	probeMaxOK := loadDuration(getenv, envRedisProbeMaxInterval, &cfg.Fallback.RedisProbeMaxInterval, &errs)
+	if probeBaseOK && probeMaxOK && cfg.Fallback.RedisProbeMaxInterval < cfg.Fallback.RedisProbeInterval {
+		errs = append(errs, fmt.Errorf(
+			"%s=%s must be >= %s=%s",
+			envRedisProbeMaxInterval, cfg.Fallback.RedisProbeMaxInterval,
+			envRedisProbeInterval, cfg.Fallback.RedisProbeInterval,
+		))
+	}
+	loadBoundedInt(getenv, envExpectedReplicas, 0, 1_000_000, &cfg.Fallback.ExpectedReplicas, &errs)
+	loadBoundedInt(getenv, envFallbackSafetyPercent, 1, 100, &cfg.Fallback.SafetyPercent, &errs)
+	loadDuration(getenv, envLeaseTTL, &cfg.Fallback.LeaseTTL, &errs)
 
 	if len(errs) > 0 {
 		return Config{}, errors.Join(errs...)

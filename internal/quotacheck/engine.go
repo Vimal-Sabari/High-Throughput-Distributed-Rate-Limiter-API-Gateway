@@ -58,27 +58,28 @@ type EnvironmentInfo struct {
 
 // Report is the JSON-serializable output of a quotacheck run.
 type Report struct {
-	Targets     []string        `json:"targets"`
-	Algo        string          `json:"algo"`
-	Burst       int             `json:"burst,omitempty"`
-	Rate        int             `json:"rate,omitempty"`
-	Per         string          `json:"per,omitempty"`
-	Limit       int             `json:"limit,omitempty"`
-	Window      string          `json:"window,omitempty"`
-	Duration    string          `json:"duration"`
-	Concurrency int             `json:"concurrency"`
-	Offered     int             `json:"offered"`
-	Admitted    int             `json:"admitted"`
-	Denied      int             `json:"denied"`
-	Other       int             `json:"other"`
-	PerReplica  []ReplicaCounts `json:"per_replica"`
-	Span        string          `json:"span"`
-	SpanMs      float64         `json:"span_ms"`
-	Bound       int             `json:"bound"`
-	MinExpected int             `json:"min_expected"`
-	Verdict     string          `json:"verdict"`
-	Reasons     []string        `json:"reasons,omitempty"`
-	Environment EnvironmentInfo `json:"environment"`
+	Targets      []string        `json:"targets"`
+	Algo         string          `json:"algo"`
+	Burst        int             `json:"burst,omitempty"`
+	Rate         int             `json:"rate,omitempty"`
+	Per          string          `json:"per,omitempty"`
+	Limit        int             `json:"limit,omitempty"`
+	Window       string          `json:"window,omitempty"`
+	Duration     string          `json:"duration"`
+	Concurrency  int             `json:"concurrency"`
+	Offered      int             `json:"offered"`
+	Admitted     int             `json:"admitted"`
+	Denied       int             `json:"denied"`
+	Other        int             `json:"other"`
+	PerReplica   []ReplicaCounts `json:"per_replica"`
+	StatusCounts map[int]int     `json:"status_counts,omitempty"`
+	Span         string          `json:"span"`
+	SpanMs       float64         `json:"span_ms"`
+	Bound        int             `json:"bound"`
+	MinExpected  int             `json:"min_expected"`
+	Verdict      string          `json:"verdict"`
+	Reasons      []string        `json:"reasons,omitempty"`
+	Environment  EnvironmentInfo `json:"environment"`
 }
 
 // Validate checks cfg and returns an aggregated validation error if invalid.
@@ -172,8 +173,13 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		admitted atomic.Int64
 		denied   atomic.Int64
 		other    atomic.Int64
+		mu       sync.Mutex
+		statuses map[int]int
 	}
 	perRep := make([]replicaCounters, len(urls))
+	for i := range perRep {
+		perRep[i].statuses = make(map[int]int)
+	}
 
 	var minSendNs atomic.Int64
 	minSendNs.Store(-1)
@@ -226,11 +232,18 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 						return
 					}
 					perRep[idx].other.Add(1)
+					perRep[idx].mu.Lock()
+					perRep[idx].statuses[0]++
+					perRep[idx].mu.Unlock()
 					continue
 				}
 
 				_, _ = io.Copy(io.Discard, resp.Body)
 				_ = resp.Body.Close()
+
+				perRep[idx].mu.Lock()
+				perRep[idx].statuses[resp.StatusCode]++
+				perRep[idx].mu.Unlock()
 
 				switch resp.StatusCode {
 				case http.StatusOK:
@@ -253,13 +266,14 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	}
 
 	report := Report{
-		Targets:     append([]string(nil), cfg.Targets...),
-		Algo:        cfg.Algo,
-		Duration:    cfg.Duration.String(),
-		Concurrency: cfg.Concurrency,
-		PerReplica:  make([]ReplicaCounts, len(urls)),
-		Span:        span.String(),
-		SpanMs:      float64(span) / float64(time.Millisecond),
+		Targets:      append([]string(nil), cfg.Targets...),
+		Algo:         cfg.Algo,
+		Duration:     cfg.Duration.String(),
+		Concurrency:  cfg.Concurrency,
+		PerReplica:   make([]ReplicaCounts, len(urls)),
+		StatusCounts: make(map[int]int),
+		Span:         span.String(),
+		SpanMs:       float64(span) / float64(time.Millisecond),
 		Environment: EnvironmentInfo{
 			GoVersion: runtime.Version(),
 			GOOS:      runtime.GOOS,
@@ -279,6 +293,11 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		report.Admitted += rc.Admitted
 		report.Denied += rc.Denied
 		report.Other += rc.Other
+		perRep[i].mu.Lock()
+		for code, cnt := range perRep[i].statuses {
+			report.StatusCounts[code] += cnt
+		}
+		perRep[i].mu.Unlock()
 	}
 	report.Offered = report.Admitted + report.Denied + report.Other
 

@@ -12,7 +12,7 @@
 | 08 | Redis client, key design, TTL and eviction strategy | Completed |
 | 09 | Atomic distributed token bucket & sliding window log (Redis + Lua) | Completed |
 | 10 | Multi-replica distributed backend wiring, `quotacheck`, and integration tests | Completed |
-| 11 | Redis health detector and fallback policies | Planned |
+| 11 | Redis health detector, failure policies (`fail_open`, `fail_closed`, `bounded_local`, `lease`), and fault-proxy tests | Completed |
 | 12 | Per-instance circuit breaker and retry budgets | Planned |
 | 13 | Bounded concurrency, deadlines, and load shedding | Planned |
 | 14 | Prometheus metrics exposition | Planned |

@@ -170,6 +170,7 @@ func (l *SlidingWindowLimiter) Allow(ctx context.Context, clientHash string) (ra
 		Remaining:  remaining,
 		RetryAfter: retryAfter,
 		ResetAfter: resetAfter,
+		Source:     ratelimit.SourceRedis,
 	}, nil
 }
 

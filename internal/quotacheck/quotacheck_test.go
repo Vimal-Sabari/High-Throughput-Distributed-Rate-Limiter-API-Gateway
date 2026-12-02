@@ -3,6 +3,7 @@ package quotacheck_test
 import (
 	"context"
 	"encoding/json"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -55,6 +56,24 @@ func TestBoundsTable(t *testing.T) {
 				t.Fatalf("SlidingWindowBound(%d, %s, %s) = %d, want %d", tc.limit, tc.window, tc.span, got, tc.want)
 			}
 		})
+	}
+
+	// Verify FallbackTokenBucketBound, FallbackSlidingWindowBound, and LeaseTokenBucketBound against big.Int.
+	span := 5 * time.Second
+	eff := big.NewInt(int64(span + quotacheck.TimestampTolerance))
+	perL := 3750 * time.Millisecond
+	num := new(big.Int).Mul(big.NewInt(50), eff)
+	perLBig := big.NewInt(int64(perL))
+	ceilTB := new(big.Int).Div(new(big.Int).Add(num, new(big.Int).Sub(perLBig, big.NewInt(1))), perLBig)
+	wantFB := 3 * (5 + int(ceilTB.Int64()))
+	if got := quotacheck.FallbackTokenBucketBound(3, 5, 50, perL, span); got != wantFB {
+		t.Fatalf("FallbackTokenBucketBound = %d, want %d", got, wantFB)
+	}
+	if got := quotacheck.FallbackSlidingWindowBound(3, 26, time.Second, span); got != 3*6*26 {
+		t.Fatalf("FallbackSlidingWindowBound = %d, want %d", got, 3*6*26)
+	}
+	if got := quotacheck.LeaseTokenBucketBound(3, 20, 50, time.Second, span, 5); got != (20+251)+15 {
+		t.Fatalf("LeaseTokenBucketBound = %d, want %d", got, (20+251)+15)
 	}
 }
 

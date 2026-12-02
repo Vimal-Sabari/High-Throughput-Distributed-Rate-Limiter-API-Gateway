@@ -122,3 +122,61 @@ func SlidingWindowMinExpected(limit int, window, span time.Duration, ratio float
 	}
 	return scaled
 }
+
+// FallbackTokenBucketBound returns the aggregate upper bound across `alive` active replicas
+// serving local token-bucket fallback with per-replica parameters (burstL, rateL, perL):
+//
+//	bound = alive * TokenBucketBound(burstL, rateL, perL, span)
+//
+// Derivation: each of the `alive` replicas enforces an independent local token bucket whose
+// own admissions over [firstSend, lastResp] cannot exceed TokenBucketBound(burstL, rateL, perL, span).
+// Multiplying by `alive` assumes traffic stays within `alive` replicas; if alive > EXPECTED_REPLICAS,
+// aggregate admissions scale proportionally by alive / EXPECTED_REPLICAS.
+func FallbackTokenBucketBound(alive, burstL, rateL int, perL, span time.Duration) int {
+	if alive < 0 {
+		return 0
+	}
+	perRep := TokenBucketBound(burstL, rateL, perL, span)
+	prod := new(big.Int).Mul(big.NewInt(int64(alive)), big.NewInt(int64(perRep)))
+	if !prod.IsInt64() || prod.Int64() > math.MaxInt {
+		return math.MaxInt
+	}
+	return int(prod.Int64())
+}
+
+// FallbackSlidingWindowBound returns the aggregate upper bound across `alive` active replicas
+// serving local sliding-window fallback with per-replica parameters (limitL, window):
+//
+//	bound = alive * SlidingWindowBound(limitL, window, span)
+func FallbackSlidingWindowBound(alive, limitL int, window, span time.Duration) int {
+	if alive < 0 {
+		return 0
+	}
+	perRep := SlidingWindowBound(limitL, window, span)
+	prod := new(big.Int).Mul(big.NewInt(int64(alive)), big.NewInt(int64(perRep)))
+	if !prod.IsInt64() || prod.Int64() > math.MaxInt {
+		return math.MaxInt
+	}
+	return int(prod.Int64())
+}
+
+// LeaseTokenBucketBound returns the sound upper bound for lease-mode token buckets across
+// `alive` active replicas:
+//
+//	bound = TokenBucketBound(burst, rate, per, span) + alive * chunk
+//
+// Derivation: tokens leased from Redis during the span are accounted inside TokenBucketBound,
+// while up to `chunk` tokens per replica could have been acquired immediately BEFORE firstSend
+// and spent locally inside [firstSend, lastResp].
+func LeaseTokenBucketBound(alive, burst, rate int, per, span time.Duration, chunk int) int {
+	if alive < 0 || chunk < 0 {
+		return 0
+	}
+	base := TokenBucketBound(burst, rate, per, span)
+	extra := new(big.Int).Mul(big.NewInt(int64(alive)), big.NewInt(int64(chunk)))
+	total := new(big.Int).Add(big.NewInt(int64(base)), extra)
+	if !total.IsInt64() || total.Int64() > math.MaxInt {
+		return math.MaxInt
+	}
+	return int(total.Int64())
+}

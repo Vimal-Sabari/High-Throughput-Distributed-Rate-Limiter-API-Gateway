@@ -177,6 +177,7 @@ func (l *TokenBucketLimiter) Allow(ctx context.Context, clientHash string) (rate
 		Remaining:  remaining,
 		RetryAfter: retryAfter,
 		ResetAfter: resetAfter,
+		Source:     ratelimit.SourceRedis,
 	}, nil
 }
 

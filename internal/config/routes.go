@@ -40,14 +40,26 @@ type PoolConfig struct {
 	HealthCheck *HealthCheckConfig `json:"health_check,omitempty"`
 }
 
+const (
+	// FailureModeFailClosed rejects requests with 503 when Redis is unavailable (default).
+	FailureModeFailClosed = "fail_closed"
+	// FailureModeFailOpen admits requests unconditionally when Redis is unavailable.
+	FailureModeFailOpen = "fail_open"
+	// FailureModeBoundedLocal falls back to per-replica local limiters sized by EXPECTED_REPLICAS.
+	FailureModeBoundedLocal = "bounded_local"
+	// FailureModeLease acquires short-lived local token chunks from Redis (token_bucket only).
+	FailureModeLease = "lease"
+)
+
 // PolicyConfig describes a named rate-limiting policy in the routes file.
 type PolicyConfig struct {
-	ID        string `json:"id"`
-	Algorithm string `json:"algorithm"`
-	Limit     int    `json:"limit"`
-	Per       string `json:"per,omitempty"`
-	Burst     int    `json:"burst,omitempty"`
-	Window    string `json:"window,omitempty"`
+	ID          string `json:"id"`
+	Algorithm   string `json:"algorithm"`
+	Limit       int    `json:"limit"`
+	Per         string `json:"per,omitempty"`
+	Burst       int    `json:"burst,omitempty"`
+	Window      string `json:"window,omitempty"`
+	FailureMode string `json:"failure_mode,omitempty"`
 }
 
 // APIKeyConfig binds a SHA-256 hashed API key to a rate-limit policy and log label.
@@ -384,6 +396,16 @@ func validatePolicyConfig(label string, pol PolicyConfig, errs *[]error) {
 		}
 	default:
 		*errs = append(*errs, fmt.Errorf("policy %q: unsupported algorithm %q (must be token_bucket or sliding_window)", label, pol.Algorithm))
+	}
+
+	switch pol.FailureMode {
+	case "", FailureModeFailClosed, FailureModeFailOpen, FailureModeBoundedLocal:
+	case FailureModeLease:
+		if pol.Algorithm != "token_bucket" {
+			*errs = append(*errs, fmt.Errorf("policy %q: failure_mode %q is only supported for token_bucket policies", label, pol.FailureMode))
+		}
+	default:
+		*errs = append(*errs, fmt.Errorf("policy %q: invalid failure_mode %q (must be fail_open, fail_closed, bounded_local, or lease)", label, pol.FailureMode))
 	}
 }
 

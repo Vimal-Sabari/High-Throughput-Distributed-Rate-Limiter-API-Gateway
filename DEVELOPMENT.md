@@ -42,12 +42,19 @@ GATEWAY_TEST_REDIS_ADDR=127.0.0.1:6379 GATEWAY_TEST_REDIS_ALLOW_SCRIPT_FLUSH=1 g
 GATEWAY_TEST_REDIS_ADDR=localhost:6379 go test -bench=. -benchmem -run=^$ ./internal/ratelimit/redisstore/
 
 # 5. Run multi-process integration suite (Unix/Linux; skips on Windows)
-GATEWAY_TEST_REDIS_ADDR=127.0.0.1:6379 go test -tags integration -count=5 -timeout 15m -v ./test/integration/...
+GATEWAY_TEST_REDIS_ADDR=127.0.0.1:6379 go test -tags integration -count=3 -timeout 20m -v ./test/integration/...
 
-# 6. Tear down local Redis
+# 6. Fault-proxy usage (in-process & integration fault injection)
+# Wrap Redis behind internal/testutil/faultproxy.New(redisAddr) and switch modes dynamically:
+#   px.SetMode(faultproxy.Blackhole)              // keep conns open, drop bytes (OpTimeout tests)
+#   px.SetMode(faultproxy.Refuse)                 // drop active conns + refuse new dials
+#   px.SetMode(faultproxy.Latency(100*time.Millisecond))
+#   px.SetMode(faultproxy.Pass)                   // restore normal forwarding
+
+# 7. Tear down local Redis
 make redis-down
 
-# 7. Run 3-replica dev Compose stack + quotacheck verification
+# 8. Run 3-replica dev Compose stack + quotacheck verification
 make compose-up
 make quotacheck-compose
 make compose-down

@@ -4,9 +4,11 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/config"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit"
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit/fallback"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit/redisstore"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit/slidingwindow"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit/tokenbucket"
@@ -15,19 +17,28 @@ import (
 const defaultRegistryMaxKeys = 100_000
 
 // BuildOptions configures whether a Registry constructs local in-process limiters or
-// distributed Redis-backed Lua limiters.
+// distributed Redis-backed Lua limiters wrapped in outage Guards.
 type BuildOptions struct {
 	Backend     string
 	MaxKeys     int
 	Clock       ratelimit.Clock
 	RedisClient *redisstore.Client
+	Detector    *fallback.Detector
+	Fallback    config.FallbackConfig
+}
+
+type fallbackSizingKey struct {
+	expectedReplicas int
+	safetyPercent    int
 }
 
 type limiterEntry struct {
-	id        string
-	limiter   ratelimit.Limiter
-	closeFn   func()
-	preloadFn func(context.Context) error
+	id            string
+	limiter       ratelimit.Limiter
+	closeFn       func()
+	preloadFn     func(context.Context) error
+	localFallback ratelimit.Limiter
+	localCloseFn  func()
 }
 
 // Registry holds immutable compiled policies, API key bindings, and active limiters
@@ -36,6 +47,7 @@ type Registry struct {
 	policies map[string]Policy
 	limiters map[string]limiterEntry
 	apiKeys  map[[32]byte]APIKeyEntry
+	sizing   fallbackSizingKey
 }
 
 // BuildRegistry constructs a local in-process Registry from cfg. When prev is provided, any policy
@@ -51,9 +63,8 @@ func BuildRegistry(cfg config.RoutesConfig, maxKeys int, prev *Registry, clk rat
 }
 
 // BuildRegistryWithOptions constructs a Registry configured according to opts.Backend
-// ("local" default or "redis"). On backend="redis", each policy maps to a stateless Redis Lua
-// limiter sharing opts.RedisClient: policy edits under the same ID retain Redis state (clamping or
-// applying new limits immediately), while changing Algorithm alters the Redis key suffix.
+// ("local" default or "redis"). On backend="redis", each policy maps to a Guard wrapping a
+// stateless Redis Lua limiter (or LeaseLimiter) and sharing opts.Detector & opts.RedisClient.
 func BuildRegistryWithOptions(cfg config.RoutesConfig, opts BuildOptions, prev *Registry) (*Registry, error) {
 	backend := opts.Backend
 	if backend == "" {
@@ -75,6 +86,43 @@ func BuildRegistryWithOptions(cfg config.RoutesConfig, opts BuildOptions, prev *
 	clk := opts.Clock
 	if clk == nil {
 		clk = ratelimit.RealClock{}
+	}
+
+	fbCfg := opts.Fallback
+	if fbCfg.SafetyPercent == 0 {
+		fbCfg.SafetyPercent = 80
+	}
+	if fbCfg.LeaseTTL == 0 {
+		fbCfg.LeaseTTL = 2 * time.Second
+	}
+	detector := opts.Detector
+	if backend == config.LimiterBackendRedis && detector == nil {
+		var err error
+		thresh := fbCfg.RedisFailureThreshold
+		if thresh <= 0 {
+			thresh = 5
+		}
+		probeBase := fbCfg.RedisProbeInterval
+		if probeBase <= 0 {
+			probeBase = time.Second
+		}
+		probeMax := fbCfg.RedisProbeMaxInterval
+		if probeMax < probeBase {
+			probeMax = 10 * probeBase
+		}
+		detector, err = fallback.NewDetector(fallback.DetectorConfig{
+			FailureThreshold: thresh,
+			ProbeInterval:    probeBase,
+			ProbeMaxInterval: probeMax,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("policy: init fallback detector: %w", err)
+		}
+	}
+
+	curSizing := fallbackSizingKey{
+		expectedReplicas: fbCfg.ExpectedReplicas,
+		safetyPercent:    fbCfg.SafetyPercent,
 	}
 
 	policies := make(map[string]Policy, len(cfg.Policies))
@@ -106,16 +154,42 @@ func BuildRegistryWithOptions(cfg config.RoutesConfig, opts BuildOptions, prev *
 
 		var entry limiterEntry
 		if backend == config.LimiterBackendRedis {
-			entry, err = newRedisLimiterForPolicy(p, opts.RedisClient)
+			if (p.FailureMode == config.FailureModeBoundedLocal || p.FailureMode == config.FailureModeLease) && fbCfg.ExpectedReplicas < 1 {
+				cleanupNew()
+				return nil, fmt.Errorf("policy %q: failure_mode %q requires GATEWAY_EXPECTED_REPLICAS >= 1", p.ID, p.FailureMode)
+			}
+
+			var reuseLocal ratelimit.Limiter
+			var reuseLocalClose func()
+			if prev != nil && prev.sizing == curSizing {
+				if oldPol, ok := prev.policies[p.ID]; ok && oldPol == p {
+					if oldEntry, exists := prev.limiters[p.ID]; exists && oldEntry.localFallback != nil {
+						reuseLocal = oldEntry.localFallback
+						reuseLocalClose = oldEntry.localCloseFn
+					}
+				}
+			}
+
+			entry, err = newRedisGuardedEntry(p, opts.RedisClient, detector, fbCfg, maxKeys, clk, reuseLocal, reuseLocalClose)
+			if err != nil {
+				cleanupNew()
+				return nil, err
+			}
+			// Track newly created owned resources (local fallback or lease janitor) not reused from prev.
+			if entry.closeFn != nil && entry.localFallback == nil {
+				newlyCreated = append(newlyCreated, entry.closeFn)
+			} else if entry.localCloseFn != nil && reuseLocal == nil {
+				newlyCreated = append(newlyCreated, entry.localCloseFn)
+			}
 		} else {
 			entry, err = newLocalLimiterForPolicy(p, maxKeys, clk)
-		}
-		if err != nil {
-			cleanupNew()
-			return nil, err
-		}
-		if entry.closeFn != nil {
-			newlyCreated = append(newlyCreated, entry.closeFn)
+			if err != nil {
+				cleanupNew()
+				return nil, err
+			}
+			if entry.closeFn != nil {
+				newlyCreated = append(newlyCreated, entry.closeFn)
+			}
 		}
 		limiters[p.ID] = entry
 	}
@@ -134,6 +208,7 @@ func BuildRegistryWithOptions(cfg config.RoutesConfig, opts BuildOptions, prev *
 		policies: policies,
 		limiters: limiters,
 		apiKeys:  apiKeys,
+		sizing:   curSizing,
 	}, nil
 }
 
@@ -171,7 +246,63 @@ func newLocalLimiterForPolicy(p Policy, maxKeys int, clk ratelimit.Clock) (limit
 	}
 }
 
-func newRedisLimiterForPolicy(p Policy, client *redisstore.Client) (limiterEntry, error) {
+func newRedisGuardedEntry(
+	p Policy,
+	client *redisstore.Client,
+	detector *fallback.Detector,
+	fbCfg config.FallbackConfig,
+	maxKeys int,
+	clk ratelimit.Clock,
+	reuseLocal ratelimit.Limiter,
+	reuseLocalClose func(),
+) (limiterEntry, error) {
+	if p.FailureMode == config.FailureModeLease {
+		if p.Algorithm != AlgorithmTokenBucket {
+			return limiterEntry{}, fmt.Errorf("policy %q: lease failure_mode requires token_bucket", p.ID)
+		}
+		sized, err := fallback.ComputeLocalTokenBucket(p.Limit, p.Per, p.Burst, fbCfg.ExpectedReplicas, fbCfg.SafetyPercent)
+		if err != nil {
+			return limiterEntry{}, fmt.Errorf("policy %q: compute lease chunk size: %w", p.ID, err)
+		}
+		acq, err := redisstore.NewLeaseAcquirer(client, redisstore.LeaseConfig{
+			Rate:     p.Limit,
+			Per:      p.Per,
+			Burst:    p.Burst,
+			Want:     sized.Burst,
+			PolicyID: p.ID,
+		})
+		if err != nil {
+			return limiterEntry{}, fmt.Errorf("policy %q: create lease acquirer: %w", p.ID, err)
+		}
+		leaseLim, err := fallback.NewLeaseLimiter(fallback.LeaseLimiterConfig{
+			Acquirer: acq,
+			Detector: detector,
+			Burst:    p.Burst,
+			MaxKeys:  maxKeys,
+			LeaseTTL: fbCfg.LeaseTTL,
+		})
+		if err != nil {
+			return limiterEntry{}, fmt.Errorf("policy %q: create lease limiter: %w", p.ID, err)
+		}
+		guard, err := fallback.NewGuard(fallback.GuardConfig{
+			Detector:    detector,
+			FailureMode: config.FailureModeLease,
+			Lease:       leaseLim,
+		})
+		if err != nil {
+			leaseLim.Close()
+			return limiterEntry{}, fmt.Errorf("policy %q: wrap lease guard: %w", p.ID, err)
+		}
+		return limiterEntry{
+			id:        p.ID,
+			limiter:   guard,
+			closeFn:   leaseLim.Close,
+			preloadFn: acq.Preload,
+		}, nil
+	}
+
+	var primary ratelimit.Limiter
+	var preloadFn func(context.Context) error
 	switch p.Algorithm {
 	case AlgorithmTokenBucket:
 		l, err := redisstore.NewTokenBucket(client, redisstore.TokenBucketConfig{
@@ -183,7 +314,8 @@ func newRedisLimiterForPolicy(p Policy, client *redisstore.Client) (limiterEntry
 		if err != nil {
 			return limiterEntry{}, fmt.Errorf("policy %q: create redis token_bucket limiter: %w", p.ID, err)
 		}
-		return limiterEntry{id: p.ID, limiter: l, preloadFn: l.Preload}, nil
+		primary = l
+		preloadFn = l.Preload
 
 	case AlgorithmSlidingWindow:
 		l, err := redisstore.NewSlidingWindow(client, redisstore.SlidingWindowConfig{
@@ -194,10 +326,89 @@ func newRedisLimiterForPolicy(p Policy, client *redisstore.Client) (limiterEntry
 		if err != nil {
 			return limiterEntry{}, fmt.Errorf("policy %q: create redis sliding_window limiter: %w", p.ID, err)
 		}
-		return limiterEntry{id: p.ID, limiter: l, preloadFn: l.Preload}, nil
+		primary = l
+		preloadFn = l.Preload
 
 	default:
 		return limiterEntry{}, fmt.Errorf("policy %q: unsupported algorithm %q", p.ID, p.Algorithm)
+	}
+
+	var localLim ratelimit.Limiter
+	var localClose func()
+	if p.FailureMode == config.FailureModeBoundedLocal {
+		if reuseLocal != nil {
+			localLim = reuseLocal
+			localClose = reuseLocalClose
+		} else {
+			var err error
+			localLim, localClose, err = newBoundedLocalFallback(p, fbCfg, maxKeys, clk)
+			if err != nil {
+				return limiterEntry{}, err
+			}
+		}
+	}
+
+	guard, err := fallback.NewGuard(fallback.GuardConfig{
+		Primary:     primary,
+		Detector:    detector,
+		FailureMode: p.FailureMode,
+		Local:       localLim,
+	})
+	if err != nil {
+		if localClose != nil && reuseLocal == nil {
+			localClose()
+		}
+		return limiterEntry{}, fmt.Errorf("policy %q: create fallback guard: %w", p.ID, err)
+	}
+
+	return limiterEntry{
+		id:            p.ID,
+		limiter:       guard,
+		preloadFn:     preloadFn,
+		localFallback: localLim,
+		localCloseFn:  localClose,
+	}, nil
+}
+
+func newBoundedLocalFallback(p Policy, fbCfg config.FallbackConfig, maxKeys int, clk ratelimit.Clock) (ratelimit.Limiter, func(), error) {
+	switch p.Algorithm {
+	case AlgorithmTokenBucket:
+		sized, err := fallback.ComputeLocalTokenBucket(p.Limit, p.Per, p.Burst, fbCfg.ExpectedReplicas, fbCfg.SafetyPercent)
+		if err != nil {
+			return nil, nil, fmt.Errorf("policy %q: size local token_bucket fallback: %w", p.ID, err)
+		}
+		l, err := tokenbucket.New(tokenbucket.Config{
+			Rate:    sized.Rate,
+			Per:     sized.Per,
+			Burst:   sized.Burst,
+			MaxKeys: maxKeys,
+			Shards:  tokenbucket.DefaultShards,
+			Clock:   clk,
+		})
+		if err != nil {
+			return nil, nil, fmt.Errorf("policy %q: create local token_bucket fallback: %w", p.ID, err)
+		}
+		return l, l.Close, nil
+
+	case AlgorithmSlidingWindow:
+		sized, err := fallback.ComputeLocalSlidingWindow(p.Limit, p.Window, fbCfg.ExpectedReplicas, fbCfg.SafetyPercent)
+		if err != nil {
+			return nil, nil, fmt.Errorf("policy %q: size local sliding_window fallback: %w", p.ID, err)
+		}
+		l, err := slidingwindow.New(slidingwindow.Config{
+			Limit:   sized.Limit,
+			Window:  sized.Window,
+			MaxKeys: maxKeys,
+			Shards:  slidingwindow.DefaultShards,
+			Clock:   clk,
+		})
+		if err != nil {
+			return nil, nil, fmt.Errorf("policy %q: create local sliding_window fallback: %w", p.ID, err)
+		}
+		return l, l.Close, nil
+
+	default:
+		return nil, nil, fmt.Errorf("policy %q: unsupported algorithm %q", p.ID, p.Algorithm)
 	}
 }
 
@@ -248,22 +459,24 @@ func (r *Registry) Policy(policyID string) (Policy, bool) {
 	return p, ok
 }
 
-// CloseUnused closes limiters in r that were NOT reused in next.
+// CloseUnused closes limiters (and non-reused local fallbacks) in r that were NOT reused in next.
 // Call this only after swapping the new snapshot into active service.
 func (r *Registry) CloseUnused(next *Registry) {
 	if r == nil {
 		return
 	}
 	for id, oldEntry := range r.limiters {
-		if oldEntry.closeFn == nil {
-			continue
-		}
+		var nextEntry limiterEntry
+		hasNext := false
 		if next != nil {
-			if nextEntry, ok := next.limiters[id]; ok && nextEntry.limiter == oldEntry.limiter {
-				continue
-			}
+			nextEntry, hasNext = next.limiters[id]
 		}
-		oldEntry.closeFn()
+		if oldEntry.closeFn != nil && (!hasNext || nextEntry.limiter != oldEntry.limiter) {
+			oldEntry.closeFn()
+		}
+		if oldEntry.localCloseFn != nil && (!hasNext || nextEntry.localFallback != oldEntry.localFallback) {
+			oldEntry.localCloseFn()
+		}
 	}
 }
 
@@ -275,6 +488,9 @@ func (r *Registry) CloseAll() {
 	for _, entry := range r.limiters {
 		if entry.closeFn != nil {
 			entry.closeFn()
+		}
+		if entry.localCloseFn != nil {
+			entry.localCloseFn()
 		}
 	}
 }

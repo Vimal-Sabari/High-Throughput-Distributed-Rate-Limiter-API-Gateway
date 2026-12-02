@@ -1,15 +1,19 @@
 package middleware_test
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -22,6 +26,7 @@ import (
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/middleware"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/quotacheck"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit"
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit/fallback"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit/policy"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit/redisstore"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/router"
@@ -464,5 +469,245 @@ func TestRateLimitTwoRedisRegistriesShareGlobalQuota(t *testing.T) {
 	}
 	if rep.Verdict != "PASS" {
 		t.Fatalf("two-registry Redis middleware failed quotacheck: %+v", rep)
+	}
+}
+
+// startMinimalRESPResponder serves RESP replies command-by-command so pipelined
+// go-redis handshakes and EVALSHA->EVAL fallbacks work deterministically without Redis.
+func startMinimalRESPResponder(t *testing.T, evalReplyFn func(callIdx int) string) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("Listen RESP mock: %v", err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+
+	var evalCalls atomic.Int64
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(conn net.Conn) {
+				defer conn.Close()
+				br := bufio.NewReader(conn)
+				for {
+					args, err := readRESPArray(br)
+					if err != nil || len(args) == 0 {
+						return
+					}
+					cmd := strings.ToUpper(args[0])
+					var reply string
+					switch cmd {
+					case "HELLO":
+						reply = "-ERR unknown command 'HELLO'\r\n"
+					case "PING":
+						reply = "+PONG\r\n"
+					case "EVALSHA":
+						reply = "-NOSCRIPT No matching script.\r\n"
+					case "EVAL":
+						reply = evalReplyFn(int(evalCalls.Add(1)))
+					default:
+						reply = "+OK\r\n"
+					}
+					if _, err := conn.Write([]byte(reply)); err != nil {
+						return
+					}
+				}
+			}(c)
+		}
+	}()
+	return ln.Addr().String()
+}
+
+func readRESPArray(br *bufio.Reader) ([]string, error) {
+	line, err := br.ReadString('\n')
+	if err != nil {
+		return nil, err
+	}
+	line = strings.TrimSuffix(line, "\r\n")
+	if !strings.HasPrefix(line, "*") {
+		return strings.Fields(line), nil
+	}
+	n, err := strconv.Atoi(line[1:])
+	if err != nil {
+		return nil, err
+	}
+	args := make([]string, 0, n)
+	for i := 0; i < n; i++ {
+		hdr, err := br.ReadString('\n')
+		if err != nil {
+			return nil, err
+		}
+		hdr = strings.TrimSuffix(hdr, "\r\n")
+		if !strings.HasPrefix(hdr, "$") {
+			args = append(args, hdr)
+			continue
+		}
+		sz, err := strconv.Atoi(hdr[1:])
+		if err != nil {
+			return nil, err
+		}
+		buf := make([]byte, sz+2)
+		if _, err := io.ReadFull(br, buf); err != nil {
+			return nil, err
+		}
+		args = append(args, string(buf[:sz]))
+	}
+	return args, nil
+}
+
+func TestRateLimitMiddlewareSourceHeadersCanceledAnd503(t *testing.T) {
+	// Mock RESP responder handles SourceRedis (allow + deny) and SourceLease (chunk allow + deny).
+	respAddr := startMinimalRESPResponder(t, func(callIdx int) string {
+		switch callIdx {
+		case 1:
+			// SourceRedis allowed: {1, 4, 0, 1_000_000}
+			return "*4\r\n:1\r\n:4\r\n:0\r\n:1000000\r\n"
+		case 2:
+			// SourceRedis denied: {0, 0, 2_000_000, 3_000_000}
+			return "*4\r\n:0\r\n:0\r\n:2000000\r\n:3000000\r\n"
+		case 3:
+			// SourceLease chunk granted=2: {2, 0, 8}
+			return "*3\r\n:2\r\n:0\r\n:8\r\n"
+		default:
+			// SourceLease denied: {0, 1_500_000, 0}
+			return "*3\r\n:0\r\n:1500000\r\n:0\r\n"
+		}
+	})
+
+	respClient, err := redisstore.New(config.RedisConfig{
+		Addr:         respAddr,
+		KeyPrefix:    "mwtest",
+		PoolSize:     4,
+		DialTimeout:  500 * time.Millisecond,
+		ReadTimeout:  500 * time.Millisecond,
+		WriteTimeout: 500 * time.Millisecond,
+		PoolTimeout:  500 * time.Millisecond,
+		OpTimeout:    500 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("redisstore.New: %v", err)
+	}
+	defer respClient.Close()
+
+	healthyDet, _ := fallback.NewDetector(fallback.DetectorConfig{
+		FailureThreshold: 5, ProbeInterval: time.Second, ProbeMaxInterval: 5 * time.Second,
+	})
+	degradedDet, _ := fallback.NewDetector(fallback.DetectorConfig{
+		FailureThreshold: 1, ProbeInterval: time.Hour, ProbeMaxInterval: time.Hour, InitialDegraded: true,
+	})
+	// Keep degradedDet skipped without probing by setting nextProbeAt far in future.
+	degradedDet.Report(fmt.Errorf("seed"), false)
+	_ = degradedDet.Admit(time.Now()) // claim initial probe so all subsequent calls Skip immediately
+
+	cfg := config.RoutesConfig{
+		Pools: []config.PoolConfig{{Name: "p1", Instances: []config.InstanceConfig{{URL: "http://localhost:9001"}}}},
+		Policies: []config.PolicyConfig{
+			{ID: "pol_redis", Algorithm: "token_bucket", Limit: 10, Per: "1s", Burst: 5, FailureMode: config.FailureModeFailClosed},
+			{ID: "pol_lease", Algorithm: "token_bucket", Limit: 10, Per: "1s", Burst: 6, FailureMode: config.FailureModeLease},
+			{ID: "pol_open", Algorithm: "token_bucket", Limit: 10, Per: "1s", Burst: 5, FailureMode: config.FailureModeFailOpen},
+			{ID: "pol_local", Algorithm: "token_bucket", Limit: 10, Per: "1s", Burst: 2, FailureMode: config.FailureModeBoundedLocal},
+		},
+		Routes: []config.RouteConfig{
+			{ID: "r_redis", PathPrefix: "/redis", Pool: "p1", Policy: "pol_redis"},
+			{ID: "r_lease", PathPrefix: "/lease", Pool: "p1", Policy: "pol_lease"},
+			{ID: "r_open", PathPrefix: "/open", Pool: "p1", Policy: "pol_open"},
+			{ID: "r_local", PathPrefix: "/local", Pool: "p1", Policy: "pol_local"},
+		},
+	}
+
+	var logBuf syncSafeBuffer
+	logger, _ := logging.New(config.LogConfig{Level: "debug", Format: "json"}, &logBuf)
+	backend := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	snapHealthy, err := router.BuildSnapshotWithBackend(cfg, nil, logger, policy.BuildOptions{
+		Backend:     config.LimiterBackendRedis,
+		RedisClient: respClient,
+		Detector:    healthyDet,
+		Fallback:    config.FallbackConfig{ExpectedReplicas: 2, SafetyPercent: 100, LeaseTTL: time.Second},
+	})
+	if err != nil {
+		t.Fatalf("snapHealthy: %v", err)
+	}
+	defer snapHealthy.CloseAllLimiters()
+	hHealthy := middleware.RequestID()(middleware.RateLimit(routeLookupFromCtx, nil, logger)(backend))
+	srvHealthy := router.New(snapHealthy, hHealthy)
+
+	// 1. SourceRedis allowed & denied emit RateLimit-* headers.
+	rec1 := httptest.NewRecorder()
+	srvHealthy.ServeHTTP(rec1, httptest.NewRequest(http.MethodGet, "/redis", nil))
+	if rec1.Code != http.StatusOK || rec1.Header().Get("RateLimit-Limit") != "5" || rec1.Header().Get("RateLimit-Remaining") != "4" {
+		t.Fatalf("SourceRedis allow = %d headers=%v", rec1.Code, rec1.Header())
+	}
+	rec2 := httptest.NewRecorder()
+	srvHealthy.ServeHTTP(rec2, httptest.NewRequest(http.MethodGet, "/redis", nil))
+	if rec2.Code != http.StatusTooManyRequests || rec2.Header().Get("RateLimit-Limit") != "5" || rec2.Header().Get("Retry-After") != "2" {
+		t.Fatalf("SourceRedis 429 = %d headers=%v", rec2.Code, rec2.Header())
+	}
+
+	// 2. SourceLease allowed omits RateLimit-* headers; 429 emits Retry-After ONLY.
+	for i := 0; i < 2; i++ {
+		recL := httptest.NewRecorder()
+		srvHealthy.ServeHTTP(recL, httptest.NewRequest(http.MethodGet, "/lease", nil))
+		if recL.Code != http.StatusOK || recL.Header().Get("RateLimit-Limit") != "" {
+			t.Fatalf("SourceLease allow %d = %d headers=%v", i, recL.Code, recL.Header())
+		}
+	}
+	recLDeny := httptest.NewRecorder()
+	srvHealthy.ServeHTTP(recLDeny, httptest.NewRequest(http.MethodGet, "/lease", nil))
+	if recLDeny.Code != http.StatusTooManyRequests || recLDeny.Header().Get("Retry-After") != "2" || recLDeny.Header().Get("RateLimit-Limit") != "" {
+		t.Fatalf("SourceLease 429 = %d headers=%v", recLDeny.Code, recLDeny.Header())
+	}
+
+	// 3. Canceled request writes nothing and logs at debug.
+	cctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	recCancel := httptest.NewRecorder()
+	srvHealthy.ServeHTTP(recCancel, httptest.NewRequest(http.MethodGet, "/redis", nil).WithContext(cctx))
+	if recCancel.Body.Len() != 0 {
+		t.Fatalf("canceled request should write nothing, got body=%q", recCancel.Body.String())
+	}
+	if !strings.Contains(logBuf.String(), `"level":"DEBUG"`) || !strings.Contains(logBuf.String(), "canceled") {
+		t.Fatalf("expected debug cancellation log, got:\n%s", logBuf.String())
+	}
+
+	// 4. Degraded fallback behaviors: fail_closed (503 + Retry-After: 1), fail_open (200 no headers), bounded_local (200/429 no RateLimit-*).
+	snapDegraded, err := router.BuildSnapshotWithBackend(cfg, nil, logger, policy.BuildOptions{
+		Backend:     config.LimiterBackendRedis,
+		RedisClient: respClient,
+		Detector:    degradedDet,
+		Fallback:    config.FallbackConfig{ExpectedReplicas: 2, SafetyPercent: 100, LeaseTTL: time.Second},
+	})
+	if err != nil {
+		t.Fatalf("snapDegraded: %v", err)
+	}
+	defer snapDegraded.CloseAllLimiters()
+	srvDeg := router.New(snapDegraded, hHealthy)
+
+	rec503 := httptest.NewRecorder()
+	srvDeg.ServeHTTP(rec503, httptest.NewRequest(http.MethodGet, "/redis", nil))
+	if rec503.Code != http.StatusServiceUnavailable || rec503.Header().Get("Retry-After") != "1" {
+		t.Fatalf("fail_closed 503 = %d headers=%v", rec503.Code, rec503.Header())
+	}
+
+	recOpen := httptest.NewRecorder()
+	srvDeg.ServeHTTP(recOpen, httptest.NewRequest(http.MethodGet, "/open", nil))
+	if recOpen.Code != http.StatusOK || recOpen.Header().Get("RateLimit-Limit") != "" {
+		t.Fatalf("fail_open allow = %d headers=%v", recOpen.Code, recOpen.Header())
+	}
+
+	recLocOK := httptest.NewRecorder()
+	srvDeg.ServeHTTP(recLocOK, httptest.NewRequest(http.MethodGet, "/local", nil))
+	if recLocOK.Code != http.StatusOK || recLocOK.Header().Get("RateLimit-Limit") != "" {
+		t.Fatalf("bounded_local allow = %d headers=%v", recLocOK.Code, recLocOK.Header())
+	}
+	recLocDeny := httptest.NewRecorder()
+	srvDeg.ServeHTTP(recLocDeny, httptest.NewRequest(http.MethodGet, "/local", nil))
+	if recLocDeny.Code != http.StatusTooManyRequests || recLocDeny.Header().Get("Retry-After") == "" || recLocDeny.Header().Get("RateLimit-Limit") != "" {
+		t.Fatalf("bounded_local 429 = %d headers=%v", recLocDeny.Code, recLocDeny.Header())
 	}
 }

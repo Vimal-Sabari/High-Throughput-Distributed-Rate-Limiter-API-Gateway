@@ -150,11 +150,27 @@ func skipOrRequireEnv(t *testing.T) (string, string) {
 
 func startCluster(t *testing.T, numReplicas int, backendMode string, makeRoutes func(backendURL string) config.RoutesConfig) *clusterHarness {
 	t.Helper()
-	redisAddr, redisPass := skipOrRequireEnv(t)
+	return startClusterWithEnv(t, numReplicas, backendMode, "", nil, makeRoutes)
+}
+
+func startClusterWithEnv(
+	t *testing.T,
+	numReplicas int,
+	backendMode string,
+	overrideRedisAddr string,
+	extraEnv []string,
+	makeRoutes func(backendURL string) config.RoutesConfig,
+) *clusterHarness {
+	t.Helper()
+	realRedisAddr, redisPass := skipOrRequireEnv(t)
+	gwRedisAddr := realRedisAddr
+	if overrideRedisAddr != "" {
+		gwRedisAddr = overrideRedisAddr
+	}
 
 	prefix := fmt.Sprintf("it%x_%d", uint32(time.Now().UnixNano()), prefixSeq.Add(1))
 	redisClient, err := redisstore.New(config.RedisConfig{
-		Addr:         redisAddr,
+		Addr:         realRedisAddr,
 		Password:     redisPass,
 		KeyPrefix:    prefix,
 		PoolSize:     8,
@@ -171,7 +187,7 @@ func startCluster(t *testing.T, numReplicas int, backendMode string, makeRoutes 
 	tmpDir := t.TempDir()
 	h := &clusterHarness{
 		t:           t,
-		redisAddr:   redisAddr,
+		redisAddr:   realRedisAddr,
 		redisPrefix: prefix,
 		redisClient: redisClient,
 	}
@@ -201,7 +217,7 @@ func startCluster(t *testing.T, numReplicas int, backendMode string, makeRoutes 
 				"GATEWAY_LISTEN_ADDR=" + listenAddr,
 				"GATEWAY_ROUTES_FILE=" + routesPath,
 				"GATEWAY_LIMITER_BACKEND=" + backendMode,
-				"GATEWAY_REDIS_ADDR=" + redisAddr,
+				"GATEWAY_REDIS_ADDR=" + gwRedisAddr,
 				"GATEWAY_REDIS_PASSWORD=" + redisPass,
 				"GATEWAY_REDIS_KEY_PREFIX=" + prefix,
 				"GATEWAY_REDIS_REQUIRE_ON_START=" + boolString(backendMode == config.LimiterBackendRedis),
@@ -209,6 +225,7 @@ func startCluster(t *testing.T, numReplicas int, backendMode string, makeRoutes 
 				"GATEWAY_LOG_LEVEL=warn",
 				"GATEWAY_LOG_FORMAT=json",
 			}
+			env = append(env, extraEnv...)
 			c.Env = append(os.Environ(), env...)
 			return c
 		}, func(baseURL string) bool {

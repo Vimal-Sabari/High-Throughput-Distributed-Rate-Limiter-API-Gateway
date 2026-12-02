@@ -2,7 +2,7 @@
 
 A Go-based distributed API gateway and rate limiter designed to enforce consistent per-client traffic policies across multiple gateway replicas backed by Redis, with explicit failure-handling semantics, circuit breaking, load shedding, and observability.
 
-> **Current status (Module 10):** Requests can now route through distributed Redis + Lua rate limiters behind `GATEWAY_LIMITER_BACKEND=redis` (or keep in-process limiters with `local`), tagged with `GATEWAY_INSTANCE_ID` logs, verified by `internal/quotacheck`, `cmd/quotacheck`, the `test/integration` multi-process suite, and an early 3-replica dev Compose stack. Fail-open/local fallback policies (Module 11), circuit breakers, load shedding, and metrics remain planned.
+> **Current status (Module 11):** Per-policy Redis outage handling (`fail_closed`, `fail_open`, `bounded_local`, and Stage B `lease`), single-flight request-driven `Detector` health probing, conservative local sizing, `Source`-aware headers, `internal/testutil/faultproxy` fault injection, and failure-injection multi-process tests are implemented alongside distributed Lua rate limiting. Circuit breakers, retries, load shedding, and Prometheus metrics remain planned.
 
 ## Prerequisites
 
@@ -107,7 +107,7 @@ See [configs/gateway.example.json](configs/gateway.example.json) for a full exam
 }
 ```
 
-- **`policies`**: Unique `id` matching `^[a-z0-9][a-z0-9_-]{0,63}$`; `algorithm` in `{"token_bucket", "sliding_window"}`. `token_bucket` requires `limit > 0`, `per > 0`, `burst >= 1`; `sliding_window` requires `limit >= 1`, `window > 0`.
+- **`policies`**: Unique `id` matching `^[a-z0-9][a-z0-9_-]{0,63}$`; `algorithm` in `{"token_bucket", "sliding_window"}`; optional `failure_mode` in `{"fail_closed", "fail_open", "bounded_local", "lease"}` (`fail_closed` default; `"lease"` requires `"token_bucket"`). `token_bucket` requires `limit > 0`, `per > 0`, `burst >= 1`; `sliding_window` requires `limit >= 1`, `window > 0`.
 - **`api_keys`**: `key_sha256` (64-char hex, unique), existing `policy`, non-empty unique `label`. Unknown/empty/oversized `X-API-Key` requests fail with `401` and never fall back to IP limiting.
 - **`routes[].policy`** *(optional)*: Default policy for anonymous/IP clients on that route; routes without `policy` are not rate limited for anonymous requests.
 
@@ -147,6 +147,12 @@ See [configs/gateway.example.json](configs/gateway.example.json) for a full exam
 | `GATEWAY_REDIS_POOL_TIMEOUT` | `25ms` | Go duration `> 0` | Max wait for a free connection from the Redis pool. |
 | `GATEWAY_REDIS_OP_TIMEOUT` | `50ms` | Go duration `> 0` | Per-operation context deadline applied by `redisstore.Client.OpContext`. |
 | `GATEWAY_REDIS_REQUIRE_ON_START` | `false` | `true` or `false` | When `true` and `GATEWAY_REDIS_ADDR` is set, abort startup if the initial `PING` fails. |
+| `GATEWAY_REDIS_FAILURE_THRESHOLD` | `5` | Integer `>= 1` | Consecutive Redis failures before switching the detector to `Degraded`. |
+| `GATEWAY_REDIS_PROBE_INTERVAL` | `1s` | Go duration `> 0` | Base interval between single-flight recovery probes while `Degraded`. |
+| `GATEWAY_REDIS_PROBE_MAX_INTERVAL` | `10s` | Go duration `>= PROBE_INTERVAL` | Maximum exponential backoff interval between recovery probes. |
+| `GATEWAY_EXPECTED_REPLICAS` | `0` *(unset)* | Integer `>= 0` (`>= 1` required if using `bounded_local` or `lease`) | Expected gateway replica count used to scale local fallback budgets and lease chunks. |
+| `GATEWAY_FALLBACK_SAFETY_PERCENT` | `80` | Integer `1..100` | Safety scaling factor (`%`) applied to local fallback sizing and lease chunks. |
+| `GATEWAY_LEASE_TTL` | `2s` | Go duration `> 0` | Lifetime of per-client token lease chunks cached locally in `lease` mode. |
 
 ## Documentation
 
@@ -155,6 +161,7 @@ See [configs/gateway.example.json](configs/gateway.example.json) for a full exam
 - [docs/REDIS.md](docs/REDIS.md): Redis key schema, lossless TTL formulas, error classification, and local test stack.
 - [docs/REDIS_SCRIPTS.md](docs/REDIS_SCRIPTS.md): Line-by-line annotated Lua scripts, atomicity, precision (`2^52` bound), and failover caveats.
 - [docs/DISTRIBUTED_LIMITING.md](docs/DISTRIBUTED_LIMITING.md): Multi-replica quota bounds, reload semantics, and Compose verification workflow.
+- [docs/FAILURE_MODES.md](docs/FAILURE_MODES.md): Detector state machine, failure policies, local sizing bounds, Stage B leasing, and trade-offs.
 - [ARCHITECTURE.md](ARCHITECTURE.md): Request lifecycle, security choices, and limitations.
 - [DEVELOPMENT.md](DEVELOPMENT.md): Contributor workflow and coding standards.
 - [docs/PROGRESS.md](docs/PROGRESS.md): Module-by-module implementation tracker.

@@ -7,11 +7,14 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/config"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/middleware"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/proxy"
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit/fallback"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit/policy"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit/redisstore"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/router"
@@ -27,6 +30,7 @@ type App struct {
 	server      *server.Server
 	transport   *http.Transport
 	redis       *redisstore.Client
+	detector    *fallback.Detector
 	checkerOpts []upstream.CheckerOption
 	reloadMu    sync.Mutex
 	closed      bool
@@ -50,11 +54,24 @@ func New(cfg config.Config, logger *slog.Logger, checkerOpts ...upstream.Checker
 	}
 
 	var redisClient *redisstore.Client
+	var initialDegraded bool
 	if cfg.Redis.Addr != "" {
 		var err error
-		redisClient, err = initRedis(cfg.Redis, logger)
+		redisClient, initialDegraded, err = initRedis(cfg.Redis, logger)
 		if err != nil {
 			return nil, err
+		}
+	}
+
+	var detector *fallback.Detector
+	if cfg.LimiterBackend == config.LimiterBackendRedis {
+		var err error
+		detector, err = fallback.NewDetector(normalizeDetectorConfig(cfg, initialDegraded, logger))
+		if err != nil {
+			if redisClient != nil {
+				_ = redisClient.Close()
+			}
+			return nil, fmt.Errorf("app: init redis detector: %w", err)
 		}
 	}
 
@@ -65,10 +82,16 @@ func New(cfg config.Config, logger *slog.Logger, checkerOpts ...upstream.Checker
 		}
 		return nil, fmt.Errorf("app: load routes: %w", err)
 	}
+	if cfg.LimiterBackend == config.LimiterBackendLocal {
+		warnLocalFailureModes(routesCfg, logger)
+	}
+
 	policyOpts := policy.BuildOptions{
 		Backend:     cfg.LimiterBackend,
 		MaxKeys:     cfg.LimiterMaxKeys,
 		RedisClient: redisClient,
+		Detector:    detector,
+		Fallback:    cfg.Fallback,
 	}
 	initialSnap, err := router.BuildSnapshotWithBackend(routesCfg, nil, logger, policyOpts, checkerOpts...)
 	if err != nil {
@@ -108,14 +131,51 @@ func New(cfg config.Config, logger *slog.Logger, checkerOpts ...upstream.Checker
 		server:      srv,
 		transport:   transport,
 		redis:       redisClient,
+		detector:    detector,
 		checkerOpts: checkerOpts,
 	}, nil
 }
 
-func initRedis(cfg config.RedisConfig, logger *slog.Logger) (*redisstore.Client, error) {
+func normalizeDetectorConfig(cfg config.Config, initialDegraded bool, logger *slog.Logger) fallback.DetectorConfig {
+	fb := cfg.Fallback
+	if fb.RedisFailureThreshold <= 0 {
+		fb.RedisFailureThreshold = 5
+	}
+	if fb.RedisProbeInterval <= 0 {
+		fb.RedisProbeInterval = time.Second
+	}
+	if fb.RedisProbeMaxInterval < fb.RedisProbeInterval {
+		fb.RedisProbeMaxInterval = 10 * fb.RedisProbeInterval
+	}
+	return fallback.DetectorConfig{
+		FailureThreshold: fb.RedisFailureThreshold,
+		ProbeInterval:    fb.RedisProbeInterval,
+		ProbeMaxInterval: fb.RedisProbeMaxInterval,
+		InitialDegraded:  initialDegraded,
+		InstanceID:       cfg.InstanceID,
+		Logger:           logger,
+	}
+}
+
+func warnLocalFailureModes(routesCfg config.RoutesConfig, logger *slog.Logger) {
+	var affected []string
+	for _, p := range routesCfg.Policies {
+		if strings.TrimSpace(p.FailureMode) != "" {
+			affected = append(affected, p.ID)
+		}
+	}
+	if len(affected) > 0 {
+		logger.Warn(
+			"failure_mode configured on policies has no effect when GATEWAY_LIMITER_BACKEND=local",
+			slog.String("policies", strings.Join(affected, ",")),
+		)
+	}
+}
+
+func initRedis(cfg config.RedisConfig, logger *slog.Logger) (*redisstore.Client, bool, error) {
 	client, err := redisstore.New(cfg)
 	if err != nil {
-		return nil, fmt.Errorf("app: init redis client: %w", err)
+		return nil, false, fmt.Errorf("app: init redis client: %w", err)
 	}
 
 	pingCtx, cancel := context.WithTimeout(context.Background(), cfg.DialTimeout+cfg.ReadTimeout)
@@ -124,7 +184,7 @@ func initRedis(cfg config.RedisConfig, logger *slog.Logger) (*redisstore.Client,
 	if err := client.Ping(pingCtx); err != nil {
 		if cfg.RequireOnStart {
 			_ = client.Close()
-			return nil, fmt.Errorf("app: redis startup ping failed: %w", err)
+			return nil, false, fmt.Errorf("app: redis startup ping failed: %w", err)
 		}
 		logger.Warn(
 			"redis unavailable at startup; continuing",
@@ -132,7 +192,7 @@ func initRedis(cfg config.RedisConfig, logger *slog.Logger) (*redisstore.Client,
 			slog.String("error_kind", redisstore.Classify(err).String()),
 			slog.Any("error", err),
 		)
-		return client, nil
+		return client, true, nil
 	}
 
 	version, verErr := client.ServerVersion(pingCtx)
@@ -143,7 +203,7 @@ func initRedis(cfg config.RedisConfig, logger *slog.Logger) (*redisstore.Client,
 			slog.Int("db", cfg.DB),
 			slog.Any("error", verErr),
 		)
-		return client, nil
+		return client, false, nil
 	}
 
 	logger.Info(
@@ -159,7 +219,7 @@ func initRedis(cfg config.RedisConfig, logger *slog.Logger) (*redisstore.Client,
 			slog.String("version", version),
 		)
 	}
-	return client, nil
+	return client, false, nil
 }
 
 func routePolicyLookup(ctx context.Context) (middleware.RoutePolicyContext, bool) {
@@ -247,6 +307,8 @@ func (a *App) Reload(ctx context.Context) error {
 		Backend:     a.cfg.LimiterBackend,
 		MaxKeys:     a.cfg.LimiterMaxKeys,
 		RedisClient: a.redis,
+		Detector:    a.detector,
+		Fallback:    a.cfg.Fallback,
 	}, a.checkerOpts...)
 	if err != nil {
 		a.logger.ErrorContext(
@@ -258,6 +320,9 @@ func (a *App) Reload(ctx context.Context) error {
 		return fmt.Errorf("reload routes: %w", err)
 	}
 
+	if a.cfg.LimiterBackend == config.LimiterBackendLocal {
+		warnLocalFailureModes(routesCfg, a.logger)
+	}
 	if a.cfg.LimiterBackend == config.LimiterBackendRedis {
 		newSnap.Registry.Preload(ctx, a.logger)
 	}
@@ -285,4 +350,9 @@ func (a *App) Router() *router.Router {
 // RedisClient returns the configured Redis client wrapper, or nil when Redis is disabled.
 func (a *App) RedisClient() *redisstore.Client {
 	return a.redis
+}
+
+// Detector returns the Redis health detector when running with the Redis backend, or nil otherwise.
+func (a *App) Detector() *fallback.Detector {
+	return a.detector
 }

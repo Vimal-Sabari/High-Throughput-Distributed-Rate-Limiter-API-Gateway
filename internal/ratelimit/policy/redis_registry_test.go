@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/config"
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit/fallback"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit/policy"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit/redisstore"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/testutil/redistest"
@@ -87,6 +88,67 @@ func TestBuildRegistryWithOptionsValidationAndBounds(t *testing.T) {
 	}
 	if _, ok := goodReg.Limiter("free"); !ok {
 		t.Fatal("previous registry must remain valid after failed build")
+	}
+
+	// bounded_local and lease require ExpectedReplicas >= 1 under backend=redis.
+	blCfg := config.RoutesConfig{
+		Policies: []config.PolicyConfig{
+			{ID: "bl", Algorithm: "token_bucket", Limit: 10, Per: "1s", Burst: 5, FailureMode: config.FailureModeBoundedLocal},
+		},
+	}
+	if _, err := policy.BuildRegistryWithOptions(blCfg, policy.BuildOptions{
+		Backend:     config.LimiterBackendRedis,
+		RedisClient: client,
+	}, nil); err == nil {
+		t.Fatal("expected ExpectedReplicas >= 1 error for bounded_local")
+	}
+
+	leaseCfg := config.RoutesConfig{
+		Policies: []config.PolicyConfig{
+			{ID: "le", Algorithm: "token_bucket", Limit: 10, Per: "1s", Burst: 5, FailureMode: config.FailureModeLease},
+		},
+	}
+	if _, err := policy.BuildRegistryWithOptions(leaseCfg, policy.BuildOptions{
+		Backend:     config.LimiterBackendRedis,
+		RedisClient: client,
+	}, nil); err == nil {
+		t.Fatal("expected ExpectedReplicas >= 1 error for lease")
+	}
+
+	// Valid bounded_local builds and preserves local fallback across unchanged reload.
+	fbOpts := policy.BuildOptions{
+		Backend:     config.LimiterBackendRedis,
+		RedisClient: client,
+		Detector: func() *fallback.Detector {
+			d, _ := fallback.NewDetector(fallback.DetectorConfig{
+				FailureThreshold: 1, ProbeInterval: time.Hour, ProbeMaxInterval: time.Hour, InitialDegraded: true,
+			})
+			return d
+		}(),
+		Fallback: config.FallbackConfig{ExpectedReplicas: 2, SafetyPercent: 100},
+	}
+	blReg1, err := policy.BuildRegistryWithOptions(blCfg, fbOpts, nil)
+	if err != nil {
+		t.Fatalf("blReg1: %v", err)
+	}
+	defer blReg1.CloseAll()
+
+	// Drain local fallback (burst_l = floor(5*100/200) = 2) while detector is Degraded.
+	limBL1, _ := blReg1.Limiter("bl")
+	for i := 0; i < 2; i++ {
+		if d, err := limBL1.Allow(context.Background(), "c_bl"); err != nil || !d.Allowed {
+			t.Fatalf("blReg1 allow %d: (%+v, %v)", i, d, err)
+		}
+	}
+	blReg2, err := policy.BuildRegistryWithOptions(blCfg, fbOpts, blReg1)
+	if err != nil {
+		t.Fatalf("blReg2: %v", err)
+	}
+	blReg1.CloseUnused(blReg2)
+	defer blReg2.CloseAll()
+	limBL2, _ := blReg2.Limiter("bl")
+	if d, err := limBL2.Allow(context.Background(), "c_bl"); err != nil || d.Allowed {
+		t.Fatalf("expected reused local fallback to remain drained after reload, got (%+v, %v)", d, err)
 	}
 }
 

@@ -21,12 +21,13 @@ const (
 // Because all fields are comparable values, policy equality checks during hot reload
 // can determine directly whether an existing limiter instance can be preserved.
 type Policy struct {
-	ID        string
-	Algorithm string
-	Limit     int
-	Per       time.Duration
-	Burst     int
-	Window    time.Duration
+	ID          string
+	Algorithm   string
+	Limit       int
+	Per         time.Duration
+	Burst       int
+	Window      time.Duration
+	FailureMode string
 }
 
 // APIKeyEntry maps a SHA-256 API key digest to a policy ID and human-readable log label.
@@ -38,11 +39,16 @@ type APIKeyEntry struct {
 
 // ParsePolicy converts a validated config.PolicyConfig into a typed Policy.
 func ParsePolicy(pc config.PolicyConfig) (Policy, error) {
+	failureMode := pc.FailureMode
+	if failureMode == "" {
+		failureMode = config.FailureModeFailClosed
+	}
 	p := Policy{
-		ID:        pc.ID,
-		Algorithm: pc.Algorithm,
-		Limit:     pc.Limit,
-		Burst:     pc.Burst,
+		ID:          pc.ID,
+		Algorithm:   pc.Algorithm,
+		Limit:       pc.Limit,
+		Burst:       pc.Burst,
+		FailureMode: failureMode,
 	}
 
 	switch pc.Algorithm {

@@ -31,3 +31,14 @@ func (l *TokenBucketLimiter) ScriptHash() string { return l.script.Hash() }
 
 // SlidingWindowScriptHash returns the SHA-1 digest of the underlying script.
 func (l *SlidingWindowLimiter) ScriptHash() string { return l.script.Hash() }
+
+// NewLeaseAcquirerTest builds a LeaseAcquirer with an injected test clock script and/or Scripter.
+func NewLeaseAcquirerTest(client *Client, cfg LeaseConfig, scripter redis.Scripter, timeFn func() int64) (*LeaseAcquirer, error) {
+	return newLeaseAcquirer(client, cfg, scripter, timeFn)
+}
+
+// ProductionLeaseLua returns the embedded lease Lua script source.
+func ProductionLeaseLua() string { return leaseLua }
+
+// ParseLeaseReplyForTest exposes parseLeaseReply for unit testing.
+var ParseLeaseReplyForTest = parseLeaseReply

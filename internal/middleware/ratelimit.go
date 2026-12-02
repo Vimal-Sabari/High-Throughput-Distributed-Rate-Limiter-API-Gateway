@@ -11,7 +11,10 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit"
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit/fallback"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit/policy"
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit/redisstore"
 )
 
 // RoutePolicyContext carries the matched route ID, default policy ID, and active policy Registry.
@@ -87,8 +90,17 @@ func RateLimit(lookup RouteLookupFunc, trustedProxies []netip.Prefix, logger *sl
 
 			dec, err := lim.Allow(r.Context(), client.Hash)
 			if err != nil {
-				// Temporary fail-closed placeholder on limiter error (e.g. ErrTooManyKeys);
-				// Module 11 introduces configurable failure policies.
+				if errors.Is(err, context.Canceled) || redisstore.IsKind(err, redisstore.KindCanceled) {
+					logger.DebugContext(
+						r.Context(),
+						"rate limit check canceled by client",
+						slog.String("route_id", rpc.RouteID),
+						slog.String("policy_id", client.PolicyID),
+						slog.String("request_id", reqID),
+					)
+					return
+				}
+
 				attrs := []any{
 					slog.String("route_id", rpc.RouteID),
 					slog.String("policy_id", client.PolicyID),
@@ -100,14 +112,22 @@ func RateLimit(lookup RouteLookupFunc, trustedProxies []netip.Prefix, logger *sl
 					attrs = append(attrs, slog.String("api_key_label", client.Label))
 				}
 				logger.ErrorContext(r.Context(), "rate limiter error", attrs...)
+				if errors.Is(err, fallback.ErrLimiterUnavailable) {
+					w.Header().Set("Retry-After", "1")
+				}
 				writeJSONError(w, http.StatusServiceUnavailable, "rate_limiter_unavailable", reqID)
 				return
 			}
 
-			// IETF draft-style RateLimit headers; legacy X-RateLimit-* headers are not emitted.
-			w.Header().Set("RateLimit-Limit", strconv.Itoa(dec.Limit))
-			w.Header().Set("RateLimit-Remaining", strconv.Itoa(dec.Remaining))
-			w.Header().Set("RateLimit-Reset", strconv.FormatInt(ceilSeconds(dec.ResetAfter), 10))
+			// Emit RateLimit-* headers only for authoritative global decisions (SourceRedis) or
+			// direct standalone local-backend primaries (Source==""). Fallback local/lease and
+			// fail_open decisions omit them so clients do not mistake a per-replica budget for
+			// the shared global quota.
+			if dec.Source == ratelimit.SourceRedis || dec.Source == "" {
+				w.Header().Set("RateLimit-Limit", strconv.Itoa(dec.Limit))
+				w.Header().Set("RateLimit-Remaining", strconv.Itoa(dec.Remaining))
+				w.Header().Set("RateLimit-Reset", strconv.FormatInt(ceilSeconds(dec.ResetAfter), 10))
+			}
 
 			if !dec.Allowed {
 				retrySec := ceilSeconds(dec.RetryAfter)

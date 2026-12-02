@@ -58,6 +58,14 @@ func defaultValidConfig(routesFile string) config.Config {
 			PoolTimeout:  25 * time.Millisecond,
 			OpTimeout:    50 * time.Millisecond,
 		},
+		Fallback: config.FallbackConfig{
+			RedisFailureThreshold: 5,
+			RedisProbeInterval:    1 * time.Second,
+			RedisProbeMaxInterval: 10 * time.Second,
+			ExpectedReplicas:      0,
+			SafetyPercent:         80,
+			LeaseTTL:              2 * time.Second,
+		},
 	}
 }
 
@@ -145,6 +153,12 @@ func TestLoadValid(t *testing.T) {
 				"GATEWAY_REDIS_POOL_TIMEOUT":               "40ms",
 				"GATEWAY_REDIS_OP_TIMEOUT":                 "100ms",
 				"GATEWAY_REDIS_REQUIRE_ON_START":           "true",
+				"GATEWAY_REDIS_FAILURE_THRESHOLD":          "3",
+				"GATEWAY_REDIS_PROBE_INTERVAL":             "500ms",
+				"GATEWAY_REDIS_PROBE_MAX_INTERVAL":         "4s",
+				"GATEWAY_EXPECTED_REPLICAS":                "3",
+				"GATEWAY_FALLBACK_SAFETY_PERCENT":          "75",
+				"GATEWAY_LEASE_TTL":                        "1500ms",
 			},
 			want: config.Config{
 				RoutesFile: "prod-routes.json",
@@ -189,6 +203,14 @@ func TestLoadValid(t *testing.T) {
 					PoolTimeout:    40 * time.Millisecond,
 					OpTimeout:      100 * time.Millisecond,
 					RequireOnStart: true,
+				},
+				Fallback: config.FallbackConfig{
+					RedisFailureThreshold: 3,
+					RedisProbeInterval:    500 * time.Millisecond,
+					RedisProbeMaxInterval: 4 * time.Second,
+					ExpectedReplicas:      3,
+					SafetyPercent:         75,
+					LeaseTTL:              1500 * time.Millisecond,
 				},
 			},
 		},
@@ -356,6 +378,34 @@ func TestLoadInvalid(t *testing.T) {
 			name:        "invalid instance id too long",
 			env:         base(map[string]string{"GATEWAY_INSTANCE_ID": strings.Repeat("a", 65)}),
 			wantSubstrs: []string{"GATEWAY_INSTANCE_ID"},
+		},
+		{
+			name:        "invalid redis failure threshold",
+			env:         base(map[string]string{"GATEWAY_REDIS_FAILURE_THRESHOLD": "0"}),
+			wantSubstrs: []string{"GATEWAY_REDIS_FAILURE_THRESHOLD"},
+		},
+		{
+			name: "probe max interval smaller than base",
+			env: base(map[string]string{
+				"GATEWAY_REDIS_PROBE_INTERVAL":     "5s",
+				"GATEWAY_REDIS_PROBE_MAX_INTERVAL": "2s",
+			}),
+			wantSubstrs: []string{"GATEWAY_REDIS_PROBE_MAX_INTERVAL", "GATEWAY_REDIS_PROBE_INTERVAL"},
+		},
+		{
+			name:        "negative expected replicas",
+			env:         base(map[string]string{"GATEWAY_EXPECTED_REPLICAS": "-1"}),
+			wantSubstrs: []string{"GATEWAY_EXPECTED_REPLICAS"},
+		},
+		{
+			name:        "safety percent out of range",
+			env:         base(map[string]string{"GATEWAY_FALLBACK_SAFETY_PERCENT": "101"}),
+			wantSubstrs: []string{"GATEWAY_FALLBACK_SAFETY_PERCENT"},
+		},
+		{
+			name:        "invalid lease ttl",
+			env:         base(map[string]string{"GATEWAY_LEASE_TTL": "0s"}),
+			wantSubstrs: []string{"GATEWAY_LEASE_TTL"},
 		},
 		{
 			name: "multiple errors reported together",

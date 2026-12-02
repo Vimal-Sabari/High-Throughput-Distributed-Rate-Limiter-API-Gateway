@@ -592,3 +592,30 @@ func TestPolicyIDFormatValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestPolicyFailureModeValidation(t *testing.T) {
+	validCases := []config.PolicyConfig{
+		{ID: "p1", Algorithm: "token_bucket", Limit: 10, Per: "1s", Burst: 5, FailureMode: ""},
+		{ID: "p2", Algorithm: "token_bucket", Limit: 10, Per: "1s", Burst: 5, FailureMode: config.FailureModeFailClosed},
+		{ID: "p3", Algorithm: "token_bucket", Limit: 10, Per: "1s", Burst: 5, FailureMode: config.FailureModeFailOpen},
+		{ID: "p4", Algorithm: "token_bucket", Limit: 10, Per: "1s", Burst: 5, FailureMode: config.FailureModeBoundedLocal},
+		{ID: "p5", Algorithm: "token_bucket", Limit: 10, Per: "1s", Burst: 5, FailureMode: config.FailureModeLease},
+		{ID: "p6", Algorithm: "sliding_window", Limit: 10, Window: "1s", FailureMode: config.FailureModeBoundedLocal},
+	}
+	for _, pol := range validCases {
+		if err := config.Validate(config.RoutesConfig{Policies: []config.PolicyConfig{pol}}); err != nil {
+			t.Fatalf("unexpected error for %+v: %v", pol, err)
+		}
+	}
+
+	// Unknown mode rejected; lease on sliding_window rejected.
+	for _, bad := range []config.PolicyConfig{
+		{ID: "bad1", Algorithm: "token_bucket", Limit: 10, Per: "1s", Burst: 5, FailureMode: "ignore"},
+		{ID: "bad2", Algorithm: "sliding_window", Limit: 10, Window: "1s", FailureMode: config.FailureModeLease},
+	} {
+		err := config.Validate(config.RoutesConfig{Policies: []config.PolicyConfig{bad}})
+		if err == nil || !strings.Contains(err.Error(), "failure_mode") {
+			t.Fatalf("expected failure_mode error for %+v, got %v", bad, err)
+		}
+	}
+}

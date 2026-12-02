@@ -12,6 +12,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit/redisstore"
 )
 
@@ -247,13 +248,7 @@ func TestUnexpectedReplyAndNoScriptFallbackFakeScripter(t *testing.T) {
 	if !errors.Is(err, redisstore.ErrUnexpectedReply) {
 		t.Fatalf("Allow err = %v, want ErrUnexpectedReply", err)
 	}
-	if dec != (struct {
-		Allowed    bool
-		Limit      int
-		Remaining  int
-		RetryAfter time.Duration
-		ResetAfter time.Duration
-	}{}) {
+	if dec != (ratelimit.Decision{}) {
 		t.Fatalf("expected zero Decision on error, got %+v", dec)
 	}
 

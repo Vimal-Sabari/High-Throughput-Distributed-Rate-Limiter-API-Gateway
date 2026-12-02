@@ -1,6 +1,6 @@
 # Gateway HTTP API Reference
 
-This document specifies gateway-owned endpoints, rate-limit headers, and all gateway-generated error responses as of **Module 10** (client-visible HTTP endpoints, headers, and status codes are unchanged from Module 07 when switching `GATEWAY_LIMITER_BACKEND=redis`; Redis outages continue returning the placeholder `503`).
+This document specifies gateway-owned endpoints, rate-limit headers, and all gateway-generated error responses as of **Module 11**.
 
 ## Gateway-Owned Endpoints
 
@@ -24,9 +24,12 @@ Handled locally by the gateway (never proxied and never shadowed by a `"/"` catc
 
 ## Rate-Limit Response Headers
 
-For rate-limited requests (both allowed and `429` denied), the gateway emits **IETF draft-style** `RateLimit-*` headers (`RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`).
+For authoritative global decisions (`SourceRedis`) and standalone local-backend primaries, the gateway emits **IETF draft-style** `RateLimit-*` headers (`RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`).
 
-> **Header choice rationale:** The gateway adopts the IETF `RateLimit` header naming rather than legacy `X-RateLimit-*` headers because the IETF draft standardizes semantics (`Reset` as relative integer seconds until full reset rather than Unix epoch timestamps). Because the IETF draft continues to evolve, header formatting is isolated in `internal/middleware/ratelimit.go`.
+> **Header rules under fallback (`bounded_local` / `lease` / `fail_open`):**
+> - On **allowed** requests served from `SourceLocal`, `SourceLease`, or `SourceFailOpen`, **no `RateLimit-*` headers are emitted** (so clients do not mistake a per-replica fallback/lease chunk budget for the global quota).
+> - On **`429 Too Many Requests`** from `SourceLocal` or `SourceLease`, **only `Retry-After`** (and `Cache-Control: no-store`) is emitted, without `RateLimit-*` headers.
+> - On `context.Canceled` (client disconnected mid-check), nothing is written.
 
 | Header | Emitted On | Value |
 | --- | --- | --- |
@@ -47,5 +50,5 @@ All gateway-generated errors return `Content-Type: application/json; charset=utf
 | `429 Too Many Requests` | `rate_limit_exceeded` | Client exhausted its policy quota; includes `RateLimit-*`, `Retry-After`, and `Cache-Control: no-store`. | `{"error":"rate_limit_exceeded","request_id":"<id>","retry_after_seconds":<N>}` |
 | `502 Bad Gateway` | `bad_gateway` | Upstream connection error, TLS failure, or invalid upstream response before headers. | `{"error":"bad_gateway","request_id":"<id>"}` |
 | `503 Service Unavailable` | `no_healthy_upstream` | All instances in the matched upstream pool failed active health checks (includes `Retry-After: 1`). | `{"error":"no_healthy_upstream","request_id":"<id>"}` |
-| `503 Service Unavailable` | `rate_limiter_unavailable` | Limiter returned an internal error (e.g. `ErrTooManyKeys`). Temporary fail-closed placeholder until Module 11. | `{"error":"rate_limiter_unavailable","request_id":"<id>"}` |
+| `503 Service Unavailable` | `rate_limiter_unavailable` | Redis unavailable under `fail_closed` (or exhausted `lease` / local `ErrTooManyKeys` fallback); includes `Retry-After: 1`. | `{"error":"rate_limiter_unavailable","request_id":"<id>"}` |
 | `504 Gateway Timeout` | `gateway_timeout` (`"gateway timeout"`) | Request exceeded `GATEWAY_REQUEST_TIMEOUT` before upstream headers arrived. | `{"error":"gateway timeout","request_id":"<id>"}` |

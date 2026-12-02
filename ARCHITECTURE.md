@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes the architecture of the High-Throughput Distributed Rate Limiter & API Gateway as of **Module 10**. Gateway replicas select between local in-process limiters (`GATEWAY_LIMITER_BACKEND=local`) and distributed Redis + Lua limiters (`GATEWAY_LIMITER_BACKEND=redis`) via `policy.BuildRegistryWithOptions`; failure policies (Module 11), circuit breakers, load shedding, and metrics remain **planned**.
+This document describes the architecture of the High-Throughput Distributed Rate Limiter & API Gateway as of **Module 11**. Gateway replicas select between local in-process limiters (`GATEWAY_LIMITER_BACKEND=local`) and distributed Redis + Lua limiters wrapped in outage `Guard` + `Detector` components (`GATEWAY_LIMITER_BACKEND=redis`) supporting `fail_closed`, `fail_open`, `bounded_local`, and Stage B `lease`; circuit breakers, load shedding, and Prometheus metrics remain **planned**.
 
 ## Implemented Request Lifecycle (Module 07)
 
@@ -63,29 +63,45 @@ Client
 - Emits IETF draft-style `RateLimit-Limit`, `RateLimit-Remaining`, and `RateLimit-Reset` headers (and `Retry-After` + `Cache-Control: no-store` on `429`) instead of legacy `X-RateLimit-*` headers.
 - Limiter errors (such as `ErrTooManyKeys`) currently fail closed with `503 {"error":"rate_limiter_unavailable"}`; configurable failure policies (`fail_open`, `fail_closed`, `bounded_local`, `lease`) are implemented in Module 11.
 
-## Known Limitations (Module 10)
-- **Redis outage still yields `503` (placeholder):** Limiter errors always return `503 {"error":"rate_limiter_unavailable"}`; Module 11 adds configurable `fail_open`, `fail_closed`, bounded local fallback, and leasing.
+### 4. Redis Failure Detection & Fallback Flow (`internal/ratelimit/fallback`)
+```mermaid
+flowchart TD
+    Req["Inbound Request (Policy Matched)"] --> Canceled{"ctx Canceled?"}
+    Canceled -- "Yes" --> Abort["Return context.Canceled (write nothing, debug log)"]
+    Canceled -- "No" --> LeaseMode{"failure_mode == lease?"}
+    LeaseMode -- "Yes + Live Lease > 0" --> SpendLocal["Spend 1 Local Token (Source=lease)"]
+    LeaseMode -- "No or Empty/Expired" --> Admit["Detector.Admit(now)"]
+    Admit -- "Healthy (UseRedis) / Degraded (Probe CAS)" --> Primary["Call Redis Primary / LeaseAcquirer"]
+    Primary -- "Success" --> Rec["Detector.Report(nil) -> Healthy; Return Decision"]
+    Primary -- "Redis Failure / Timeout / Server" --> FailRep["Detector.Report(err) -> Check Threshold / Backoff"]
+    Admit -- "Degraded (Skip)" --> Mode["Apply Configured Failure Mode"]
+    FailRep --> Mode
+    Mode -- "fail_open" --> AllowOpen["Admit (Source=fail_open, no headers)"]
+    Mode -- "fail_closed / lease" --> Err503["ErrLimiterUnavailable -> 503 + Retry-After: 1"]
+    Mode -- "bounded_local" --> LocalLim["Per-Replica Local Limiter (Source=local)"]
+```
+
+## Known Limitations (Module 11)
 - **Single-node Redis:** No Sentinel/Cluster discovery or multi-shard distribution yet; one hot key serializes on one Redis instance.
-- **Closed-loop load generator & sound upper-bound checks:** `quotacheck` uses closed-loop workers (cannot detect coordinated omission) and verifies sound global upper bounds over the full span rather than every sliding micro-window (stricter sub-window detectors are deferred to Module 19).
-- **Early dev Compose stack only:** `deployments/compose/docker-compose.yml` is a development/test topology without production hardening or a front-end load balancer (Module 18).
-- **Fixed cost (`1` per request):** No per-endpoint or weighted token costs yet.
-- **Redis failover & persistence caveats:** Async replication can lose the most recent allowed decisions on primary crash, and promoted replica clocks may differ slightly (`ts > now` clamps safely); no strict global accuracy is claimed across failover.
-- **Sliding window memory is $O(\text{limit})$ per active key:** Bounded by `SlidingWindowConfig.MaxLimit` (default `100,000`).
-- **Backend-specific reload state semantics:** `local` resets counters on parameter changes under the same policy ID, whereas `redis` preserves existing Redis keys unless the policy algorithm changes (`:tb` ↔ `:swl`).
+- **Process-local health detector:** Each replica detects Redis health independently (`Detector`), so replicas may momentarily disagree during partial outages or startup.
+- **No metrics exporter beyond `Detector.Stats()`:** In-memory atomic counters are ready for Module 14 Prometheus exposition.
+- **No local-to-Redis counter reconciliation:** After `Degraded -> Healthy` recovery under `bounded_local`, local outage counts are not merged into Redis, causing up to one window of mixed accounting.
+- **`fail_open` overshoot is unbounded by definition:** Intended only for endpoints prioritizing availability over strict quotas.
+- **Closed-loop load generator & early dev Compose stack:** `quotacheck` uses closed-loop workers and [docker-compose.yml](file:///d:/PROJECTS/High-Throughput%20Distributed%20Rate%20Limiter%20&%20API%20Gateway/deployments/compose/docker-compose.yml) awaits Module 18 production hardening.
 
 ## Component Inventory
 
 | Component | Status | Responsibility |
 | --- | --- | --- |
 | `internal/clientip` | **Implemented (Module 07)** | Trusted-proxy CIDR parsing and right-to-left `X-Forwarded-For` extraction. |
-| `internal/ratelimit/policy` | **Implemented (Modules 07, 10)** | Policy parsing, API-key lookup, `ClientID.Hash()`, `local` or `redis` backend registry, best-effort `Preload`. |
-| `internal/middleware/ratelimit.go` | **Implemented (Module 07)** | Rate-limit enforcement between `Router` and `Proxy`, `401`/`429`/`503`, `RateLimit-*` headers. |
+| `internal/ratelimit/policy` | **Implemented (Modules 07, 10–11)** | Policy parsing, API-key lookup, `ClientID.Hash()`, `local` or `redis`+`Guard` registry, local fallback preservation, best-effort `Preload`. |
+| `internal/middleware/ratelimit.go` | **Implemented (Modules 07, 11)** | `RateLimit-*` source rules, `401`/`429`/`503` (`Retry-After: 1`), zero-write `context.Canceled`. |
 | `cmd/hashkey` | **Implemented (Module 07)** | Reads API key from stdin and prints 64-char SHA-256 hex digest. |
-| `internal/quotacheck`, `cmd/quotacheck` | **Implemented (Module 10)** | Closed-loop multi-replica load generator and analytic upper-bound/liveness verifier. |
-| `internal/config`, `router`, `app` | **Implemented (Modules 01–10)** | `GATEWAY_LIMITER_BACKEND`, `GATEWAY_INSTANCE_ID` logging, snapshot registry backend wiring, Redis lifecycle. |
-| `internal/ratelimit/{tokenbucket,slidingwindow}` | **Implemented (Modules 05–06)** | Sharded local token-bucket and sliding-window-log limiters. |
+| `internal/quotacheck`, `cmd/quotacheck` | **Implemented (Modules 10–11)** | Closed-loop multi-replica load generator, global & fallback/lease upper bounds, `StatusCounts`. |
+| `internal/config`, `router`, `app` | **Implemented (Modules 01–11)** | Failure-mode & sizing env validation, detector seeding, backend switch, `instance` logging. |
+| `internal/ratelimit/{tokenbucket,slidingwindow}` | **Implemented (Modules 05–06)** | Sharded local token-bucket and sliding-window-log limiters (also reused by `bounded_local`). |
 | `internal/upstream`, `proxy`, `server` | **Implemented (Modules 02–04)** | Round-robin balancing, active health checks, reverse proxy, graceful shutdown. |
-| Redis Store (`internal/ratelimit/redisstore`, `internal/testutil/redistest`) | **Implemented (Modules 08–09)** | Bounded `go-redis/v9` pool, Cluster keys, lossless TTLs, error classification, atomic Lua limiters. |
-| Multi-Process Suite & Early Compose (`test/integration`, `deployments/compose/docker-compose.yml`) | **Implemented (Module 10)** | Multi-process quota/reload/crash tests and 3-replica dev Compose topology. |
-| Fallback Policies (`internal/ratelimit/fallback`) | **Planned (Module 11)** | Redis health detector, `fail_open`/`fail_closed`/`bounded_local`/leasing. |
+| Redis Store (`internal/ratelimit/redisstore`, `internal/testutil/redistest`) | **Implemented (Modules 08–11)** | Bounded `go-redis/v9` pool, Cluster keys, lossless TTLs, errors, Lua limiters + `LeaseAcquirer`. |
+| Fallback & Leasing (`internal/ratelimit/fallback`) | **Implemented (Module 11)** | Lock-free `Detector`, `Guard`, local fallback sizing, bounded Stage B `LeaseLimiter`. |
+| Fault Injection & Multi-Process Suite (`faultproxy`, `test/integration`) | **Implemented (Modules 10–11)** | TCP `Blackhole`/`Refuse`/`Latency` proxy and multi-process quota/failure verification. |
 | Circuit Breaker, Load Shedding, Metrics | **Planned (Modules 12–15)** | Passive failure isolation, bounded concurrency, Prometheus + Grafana. |
