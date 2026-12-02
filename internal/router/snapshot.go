@@ -84,8 +84,8 @@ func BuildSnapshotWithConfig(
 	}, opts...)
 }
 
-// BuildSnapshotWithBackend validates cfg, builds pools with health carryover, builds policy
-// limiters according to policyOpts (local or Redis), compiles the Matcher, and prepares the Checker.
+// BuildSnapshotWithBackend validates cfg, builds pools with health/breaker/bulkhead carryover,
+// builds policy limiters according to policyOpts, compiles the Matcher, and prepares the Checker.
 func BuildSnapshotWithBackend(
 	cfg config.RoutesConfig,
 	prev *Snapshot,
@@ -93,7 +93,20 @@ func BuildSnapshotWithBackend(
 	policyOpts policy.BuildOptions,
 	opts ...upstream.CheckerOption,
 ) (*Snapshot, error) {
-	if err := config.Validate(cfg); err != nil {
+	return BuildSnapshotWithLimits(cfg, prev, logger, policyOpts, config.RouteValidationLimits{}, opts...)
+}
+
+// BuildSnapshotWithLimits works like BuildSnapshotWithBackend while cross-checking per-route and
+// per-pool timeouts against limits (WRITE_TIMEOUT and UPSTREAM_RESPONSE_HEADER_TIMEOUT).
+func BuildSnapshotWithLimits(
+	cfg config.RoutesConfig,
+	prev *Snapshot,
+	logger *slog.Logger,
+	policyOpts policy.BuildOptions,
+	limits config.RouteValidationLimits,
+	opts ...upstream.CheckerOption,
+) (*Snapshot, error) {
+	if err := config.ValidateWithLimits(cfg, limits); err != nil {
 		return nil, err
 	}
 
@@ -125,12 +138,26 @@ func BuildSnapshotWithBackend(
 		if err != nil {
 			return nil, fmt.Errorf("resolve retry for pool %q: %w", pc.Name, err)
 		}
+		headerTimeout, err := config.ResolvePoolHeaderTimeout(pc.HeaderTimeout, limits.HeaderTimeoutCeiling)
+		if err != nil {
+			return nil, fmt.Errorf("resolve header_timeout for pool %q: %w", pc.Name, err)
+		}
+		bulkheadCfg, err := config.ResolvePoolOverload(pc)
+		if err != nil {
+			return nil, fmt.Errorf("resolve bulkhead for pool %q: %w", pc.Name, err)
+		}
 
 		rawURLs := make([]string, len(pc.Instances))
 		for i, inst := range pc.Instances {
 			rawURLs[i] = inst.URL
 		}
-		p, err := upstream.NewPoolWithResilience(pc.Name, rawURLs, hc, brCfg, retryCfg)
+		p, err := upstream.NewPoolWithOptions(pc.Name, rawURLs, upstream.PoolOptions{
+			HealthCheck:   hc,
+			BreakerCfg:    brCfg,
+			Retry:         retryCfg,
+			HeaderTimeout: headerTimeout,
+			BulkheadCfg:   bulkheadCfg,
+		})
 		if err != nil {
 			return nil, fmt.Errorf("build pool %q: %w", pc.Name, err)
 		}
@@ -141,6 +168,7 @@ func BuildSnapshotWithBackend(
 					carryOverHealth(p, prevPool)
 				}
 				carryOverBreakers(p, prevPool)
+				carryOverBulkhead(p, prevPool)
 			}
 		}
 
@@ -159,12 +187,17 @@ func BuildSnapshotWithBackend(
 
 	routes := make([]Route, 0, len(cfg.Routes))
 	for _, rc := range cfg.Routes {
+		rtTimeout, err := config.ResolveRouteTimeout(rc.Timeout, limits.WriteTimeout)
+		if err != nil {
+			return nil, fmt.Errorf("resolve timeout for route %q: %w", rc.ID, err)
+		}
 		routes = append(routes, Route{
 			ID:            rc.ID,
 			Host:          rc.Host,
 			PathPrefix:    rc.PathPrefix,
 			Pool:          pools[rc.Pool],
 			DefaultPolicy: rc.Policy,
+			Timeout:       rtTimeout,
 		})
 	}
 
@@ -210,6 +243,15 @@ func carryOverBreakers(dst, prev *upstream.Pool) {
 				inst.Breaker = br
 			}
 		}
+	}
+}
+
+func carryOverBulkhead(dst, prev *upstream.Pool) {
+	if dst == nil || prev == nil || prev.Bulkhead == nil {
+		return
+	}
+	if dst.BulkheadCfg.MaxConcurrent > 0 && dst.BulkheadCfg.Equal(prev.BulkheadCfg) {
+		dst.Bulkhead = prev.Bulkhead
 	}
 }
 

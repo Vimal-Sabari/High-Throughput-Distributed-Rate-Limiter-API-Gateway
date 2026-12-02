@@ -78,11 +78,12 @@ func WithRetryClock(fn func() time.Time) RetryOption {
 // RetryTransport wraps a BreakerTransport to execute budgeted, jittered retries onto
 // distinct pool instances when all safety preconditions hold.
 type RetryTransport struct {
-	next    http.RoundTripper
-	logger  *slog.Logger
-	randFn  func(int64) int64
-	sleepFn func(context.Context, time.Duration) error
-	nowFn   func() time.Time
+	next                 http.RoundTripper
+	logger               *slog.Logger
+	randFn               func(int64) int64
+	sleepFn              func(context.Context, time.Duration) error
+	nowFn                func() time.Time
+	defaultHeaderTimeout time.Duration
 
 	budgetsMu sync.RWMutex
 	budgets   map[string]budgetEntry
@@ -259,6 +260,13 @@ func isRetryableFailure(ctx context.Context, resp *http.Response, err error, ret
 	if err != nil {
 		if errors.Is(err, context.Canceled) || (ctx != nil && errors.Is(ctx.Err(), context.Canceled)) {
 			return false, ""
+		}
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			return false, ""
+		}
+		if errors.Is(err, ErrAttemptTimeout) {
+			return true, "attempt_timeout"
 		}
 		return true, "transport_error"
 	}

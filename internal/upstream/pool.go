@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/breaker"
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/overload"
 )
 
 // MaxPoolInstances caps the number of instances per pool so exclusion bitmasks fit in uint64.
@@ -27,14 +28,27 @@ type RetryPolicy struct {
 }
 
 // Pool is an immutable named group of backend instances with round-robin balancing,
-// active health-check config, per-instance circuit breakers, and retry settings.
+// active health-check config, per-instance circuit breakers, retry settings,
+// optional attempt header timeout, and optional per-pool bulkhead limiter.
 type Pool struct {
-	Name        string
-	Instances   []*Instance
-	HealthCheck HealthCheckConfig
-	BreakerCfg  breaker.Config
-	Retry       RetryPolicy
-	balancer    *Balancer
+	Name          string
+	Instances     []*Instance
+	HealthCheck   HealthCheckConfig
+	BreakerCfg    breaker.Config
+	Retry         RetryPolicy
+	HeaderTimeout time.Duration
+	BulkheadCfg   overload.Config
+	Bulkhead      *overload.Limiter
+	balancer      *Balancer
+}
+
+// PoolOptions bundles all resilience, timeout, and bulkhead settings for Pool construction.
+type PoolOptions struct {
+	HealthCheck   HealthCheckConfig
+	BreakerCfg    breaker.Config
+	Retry         RetryPolicy
+	HeaderTimeout time.Duration
+	BulkheadCfg   overload.Config
 }
 
 // NewPool validates pool name and instance URLs and constructs a Pool with default circuit breakers
@@ -46,6 +60,16 @@ func NewPool(name string, rawURLs []string, hc HealthCheckConfig) (*Pool, error)
 // NewPoolWithResilience validates pool name, instance URLs (max 64), and resilience configs,
 // initializing per-instance circuit breakers and round-robin balancing.
 func NewPoolWithResilience(name string, rawURLs []string, hc HealthCheckConfig, brCfg breaker.Config, retry RetryPolicy) (*Pool, error) {
+	return NewPoolWithOptions(name, rawURLs, PoolOptions{
+		HealthCheck: hc,
+		BreakerCfg:  brCfg,
+		Retry:       retry,
+	})
+}
+
+// NewPoolWithOptions validates pool name, instance URLs (max 64), resilience, header timeout,
+// and bulkhead settings.
+func NewPoolWithOptions(name string, rawURLs []string, opts PoolOptions) (*Pool, error) {
 	var errs []error
 
 	if strings.TrimSpace(name) == "" {
@@ -56,8 +80,23 @@ func NewPoolWithResilience(name string, rawURLs []string, hc HealthCheckConfig, 
 	} else if len(rawURLs) > MaxPoolInstances {
 		errs = append(errs, fmt.Errorf("pool %q: has %d instances, maximum supported is %d (uint64 exclusion bitmask limit)", name, len(rawURLs), MaxPoolInstances))
 	}
-	if err := brCfg.Validate(); err != nil {
+	if err := opts.BreakerCfg.Validate(); err != nil {
 		errs = append(errs, fmt.Errorf("pool %q circuit_breaker: %w", name, err))
+	}
+	if opts.HeaderTimeout < 0 {
+		errs = append(errs, fmt.Errorf("pool %q header_timeout (%s) must be >= 0", name, opts.HeaderTimeout))
+	}
+	if err := opts.BulkheadCfg.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("pool %q bulkhead: %w", name, err))
+	}
+
+	var bulkhead *overload.Limiter
+	if opts.BulkheadCfg.MaxConcurrent > 0 && len(errs) == 0 {
+		var err error
+		bulkhead, err = overload.New(opts.BulkheadCfg)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("pool %q bulkhead: %w", name, err))
+		}
 	}
 
 	instances := make([]*Instance, 0, len(rawURLs))
@@ -81,7 +120,7 @@ func NewPoolWithResilience(name string, rawURLs []string, hc HealthCheckConfig, 
 		inst.Index = len(instances)
 		inst.PoolName = name
 		if err == nil && len(errs) == 0 {
-			br, bErr := breaker.New(brCfg)
+			br, bErr := breaker.New(opts.BreakerCfg)
 			if bErr != nil {
 				errs = append(errs, fmt.Errorf("pool %q instance[%d] breaker: %w", name, i, bErr))
 				continue
@@ -96,12 +135,15 @@ func NewPoolWithResilience(name string, rawURLs []string, hc HealthCheckConfig, 
 	}
 
 	return &Pool{
-		Name:        name,
-		Instances:   instances,
-		HealthCheck: hc,
-		BreakerCfg:  brCfg,
-		Retry:       retry,
-		balancer:    NewBalancer(instances),
+		Name:          name,
+		Instances:     instances,
+		HealthCheck:   opts.HealthCheck,
+		BreakerCfg:    opts.BreakerCfg,
+		Retry:         opts.Retry,
+		HeaderTimeout: opts.HeaderTimeout,
+		BulkheadCfg:   opts.BulkheadCfg,
+		Bulkhead:      bulkhead,
+		balancer:      NewBalancer(instances),
 	}, nil
 }
 

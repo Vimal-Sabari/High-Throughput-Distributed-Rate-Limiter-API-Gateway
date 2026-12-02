@@ -14,7 +14,7 @@
 | 10 | Multi-replica distributed backend wiring, `quotacheck`, and integration tests | Completed |
 | 11 | Redis health detector, failure policies (`fail_open`, `fail_closed`, `bounded_local`, `lease`), and fault-proxy tests | Completed |
 | 12 | Per-instance circuit breaker and retry budgets | Completed |
-| 13 | Bounded concurrency, deadlines, and load shedding | Planned |
+| 13 | Bounded concurrency, deadlines, and load shedding | Completed |
 | 14 | Prometheus metrics exposition | Planned |
 | 15 | Docker Compose stack, Prometheus & Grafana dashboards | Planned |
 | 16 | Profiling (`pprof`) and hot-path optimization | Planned |

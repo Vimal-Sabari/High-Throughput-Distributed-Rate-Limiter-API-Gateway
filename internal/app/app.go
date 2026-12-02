@@ -13,6 +13,7 @@ import (
 
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/config"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/middleware"
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/overload"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/proxy"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit/fallback"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit/policy"
@@ -24,16 +25,17 @@ import (
 
 // App represents the runnable gateway application and its explicit dependencies.
 type App struct {
-	cfg         config.Config
-	logger      *slog.Logger
-	router      *router.Router
-	server      *server.Server
-	transport   *http.Transport
-	redis       *redisstore.Client
-	detector    *fallback.Detector
-	checkerOpts []upstream.CheckerOption
-	reloadMu    sync.Mutex
-	closed      bool
+	cfg            config.Config
+	logger         *slog.Logger
+	router         *router.Router
+	server         *server.Server
+	transport      *http.Transport
+	redis          *redisstore.Client
+	detector       *fallback.Detector
+	globalOverload *overload.Limiter
+	checkerOpts    []upstream.CheckerOption
+	reloadMu       sync.Mutex
+	closed         bool
 }
 
 // New loads and validates the initial routes/policies snapshot, initializes optional Redis
@@ -86,6 +88,18 @@ func New(cfg config.Config, logger *slog.Logger, checkerOpts ...upstream.Checker
 		warnLocalFailureModes(routesCfg, logger)
 	}
 
+	globalOverload, err := overload.New(overload.Config{
+		MaxConcurrent: cfg.Server.MaxInFlight,
+		QueueSize:     cfg.Server.QueueSize,
+		QueueTimeout:  cfg.Server.QueueTimeout,
+	})
+	if err != nil {
+		if redisClient != nil {
+			_ = redisClient.Close()
+		}
+		return nil, fmt.Errorf("app: init global overload limiter: %w", err)
+	}
+
 	policyOpts := policy.BuildOptions{
 		Backend:     cfg.LimiterBackend,
 		MaxKeys:     cfg.LimiterMaxKeys,
@@ -93,7 +107,8 @@ func New(cfg config.Config, logger *slog.Logger, checkerOpts ...upstream.Checker
 		Detector:    detector,
 		Fallback:    cfg.Fallback,
 	}
-	initialSnap, err := router.BuildSnapshotWithBackend(routesCfg, nil, logger, policyOpts, checkerOpts...)
+	routeLimits := routeValidationLimits(cfg)
+	initialSnap, err := router.BuildSnapshotWithLimits(routesCfg, nil, logger, policyOpts, routeLimits, checkerOpts...)
 	if err != nil {
 		if redisClient != nil {
 			_ = redisClient.Close()
@@ -104,7 +119,12 @@ func New(cfg config.Config, logger *slog.Logger, checkerOpts ...upstream.Checker
 	// Share a single long-lived transport across all upstream pools so connection
 	// pooling and idle limits apply globally.
 	transport := proxy.NewTransport(cfg.Proxy)
-	reverseProxy, err := proxy.New(cfg.Server.RequestTimeout, transport, logger)
+	reverseProxy, err := proxy.New(
+		cfg.Server.RequestTimeout,
+		transport,
+		logger,
+		proxy.WithDefaultHeaderTimeout(cfg.Proxy.ResponseHeaderTimeout),
+	)
 	if err != nil {
 		initialSnap.CloseAllLimiters()
 		if redisClient != nil {
@@ -117,22 +137,30 @@ func New(cfg config.Config, logger *slog.Logger, checkerOpts ...upstream.Checker
 		initialSnap.Registry.Preload(context.Background(), logger)
 	}
 
-	rateLimitedProxy := middleware.RateLimit(routePolicyLookup, cfg.TrustedProxies, logger)(reverseProxy)
+	// Pipeline for non-/healthz routes:
+	// BodyLimit -> GlobalShed -> Router -> RateLimit -> PoolBulkhead -> Proxy.
+	rateLimitedBulkheadProxy := middleware.RateLimit(routePolicyLookup, cfg.TrustedProxies, logger)(
+		middleware.PoolBulkhead(poolBulkheadLookup, logger)(reverseProxy),
+	)
 
 	initialSnap.StartCheckers()
 
-	rt := router.New(initialSnap, rateLimitedProxy)
-	srv := server.New(cfg.Server, rt, transport, logger)
+	rt := router.New(initialSnap, rateLimitedBulkheadProxy)
+	topHandler := middleware.BodyLimit(cfg.Server.MaxRequestBodyBytes, logger)(
+		middleware.GlobalShed(globalOverload, logger)(rt),
+	)
+	srv := server.New(cfg.Server, topHandler, transport, logger)
 
 	return &App{
-		cfg:         cfg,
-		logger:      logger,
-		router:      rt,
-		server:      srv,
-		transport:   transport,
-		redis:       redisClient,
-		detector:    detector,
-		checkerOpts: checkerOpts,
+		cfg:            cfg,
+		logger:         logger,
+		router:         rt,
+		server:         srv,
+		transport:      transport,
+		redis:          redisClient,
+		detector:       detector,
+		globalOverload: globalOverload,
+		checkerOpts:    checkerOpts,
 	}, nil
 }
 
@@ -222,6 +250,21 @@ func initRedis(cfg config.RedisConfig, logger *slog.Logger) (*redisstore.Client,
 	return client, false, nil
 }
 
+func routeValidationLimits(cfg config.Config) config.RouteValidationLimits {
+	return config.RouteValidationLimits{
+		WriteTimeout:         cfg.Server.WriteTimeout,
+		HeaderTimeoutCeiling: cfg.Proxy.ResponseHeaderTimeout,
+	}
+}
+
+func poolBulkheadLookup(ctx context.Context) (*overload.Limiter, string, bool) {
+	m, ok := router.FromContext(ctx)
+	if !ok || m.Pool == nil {
+		return nil, "", false
+	}
+	return m.Pool.Bulkhead, m.Pool.Name, true
+}
+
 func routePolicyLookup(ctx context.Context) (middleware.RoutePolicyContext, bool) {
 	m, ok := router.FromContext(ctx)
 	if !ok {
@@ -303,13 +346,13 @@ func (a *App) Reload(ctx context.Context) error {
 	}
 
 	oldSnap := a.router.Snapshot()
-	newSnap, err := router.BuildSnapshotWithBackend(routesCfg, oldSnap, a.logger, policy.BuildOptions{
+	newSnap, err := router.BuildSnapshotWithLimits(routesCfg, oldSnap, a.logger, policy.BuildOptions{
 		Backend:     a.cfg.LimiterBackend,
 		MaxKeys:     a.cfg.LimiterMaxKeys,
 		RedisClient: a.redis,
 		Detector:    a.detector,
 		Fallback:    a.cfg.Fallback,
-	}, a.checkerOpts...)
+	}, routeValidationLimits(a.cfg), a.checkerOpts...)
 	if err != nil {
 		a.logger.ErrorContext(
 			ctx,
@@ -355,4 +398,9 @@ func (a *App) RedisClient() *redisstore.Client {
 // Detector returns the Redis health detector when running with the Redis backend, or nil otherwise.
 func (a *App) Detector() *fallback.Detector {
 	return a.detector
+}
+
+// GlobalOverloadStats returns atomic concurrency/shedding counters for the global overload limiter.
+func (a *App) GlobalOverloadStats() overload.Stats {
+	return a.globalOverload.Stats()
 }

@@ -708,3 +708,83 @@ func TestPoolCircuitBreakerAndRetryValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateRoutesOverloadAndTimeoutsCrossCheck(t *testing.T) {
+	strPtr := func(s string) *string { return &s }
+	intPtr := func(i int) *int { return &i }
+	raw := `{
+		"pools": [{
+			"name": "p1",
+			"instances": [{"url": "http://127.0.0.1:9001"}],
+			"header_timeout": "4s",
+			"max_concurrent": 50,
+			"queue_size": 10,
+			"queue_timeout": "25ms"
+		}],
+		"routes": [{
+			"id": "r1",
+			"path_prefix": "/",
+			"pool": "p1",
+			"timeout": "15s"
+		}]
+	}`
+	cfg, err := config.DecodeRoutes(strings.NewReader(raw))
+	if err != nil {
+		t.Fatalf("DecodeRoutes failed: %v", err)
+	}
+
+	limitsOK := config.RouteValidationLimits{
+		WriteTimeout:         20 * time.Second,
+		HeaderTimeoutCeiling: 5 * time.Second,
+	}
+	if err := config.ValidateWithLimits(cfg, limitsOK); err != nil {
+		t.Fatalf("ValidateWithLimits unexpected error: %v", err)
+	}
+
+	// Cross-checks fail if route timeout >= WriteTimeout or header_timeout > ceiling.
+	limitsTooSmall := config.RouteValidationLimits{
+		WriteTimeout:         15 * time.Second, // route timeout 15s is NOT < WriteTimeout 15s
+		HeaderTimeoutCeiling: 3 * time.Second,  // header_timeout 4s > 3s ceiling
+	}
+	err = config.ValidateWithLimits(cfg, limitsTooSmall)
+	if err == nil {
+		t.Fatal("expected cross-check validation error")
+	}
+	for _, want := range []string{"WRITE_TIMEOUT", "UPSTREAM_RESPONSE_HEADER_TIMEOUT"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q missing %q", err.Error(), want)
+		}
+	}
+
+	// Negative / bad fields aggregate together.
+	badCfg := config.RoutesConfig{
+		Pools: []config.PoolConfig{{
+			Name:          "p1",
+			Instances:     []config.InstanceConfig{{URL: "http://127.0.0.1:9001"}},
+			HeaderTimeout: strPtr("0s"),
+			MaxConcurrent: intPtr(-1),
+			QueueSize:     intPtr(5),
+			QueueTimeout:  strPtr("0s"),
+		}},
+		Routes: []config.RouteConfig{{
+			ID:         "r1",
+			PathPrefix: "/",
+			Pool:       "p1",
+			Timeout:    strPtr("-5s"),
+		}},
+	}
+	aggErr := config.ValidateWithLimits(badCfg, limitsOK)
+	if aggErr == nil {
+		t.Fatal("expected aggregated validation errors")
+	}
+	for _, want := range []string{"header_timeout", "max_concurrent", "queue_timeout", "timeout"} {
+		if !strings.Contains(aggErr.Error(), want) {
+			t.Errorf("error %q missing %q", aggErr.Error(), want)
+		}
+	}
+
+	// Unknown JSON field still rejected.
+	if _, err := config.DecodeRoutes(strings.NewReader(`{"pools":[],"routes":[{"id":"r","path_prefix":"/","pool":"p","unknown_field":1}]}`)); err == nil {
+		t.Fatal("expected DisallowUnknownFields to reject unknown route field")
+	}
+}

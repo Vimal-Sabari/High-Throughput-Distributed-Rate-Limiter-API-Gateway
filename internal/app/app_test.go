@@ -933,3 +933,62 @@ func TestAppFallbackDetectorSeedingExpectedReplicasAndLocalWarning(t *testing.T)
 		t.Fatalf("expected detector seeded Degraded on failed startup ping, got %v", appRedis.Detector())
 	}
 }
+
+func TestAppStartupAndReloadRejectRouteTimeoutExceedingWriteTimeout(t *testing.T) {
+	strPtr := func(s string) *string { return &s }
+	boolPtr := func(b bool) *bool { return &b }
+
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer backend.Close()
+
+	routesPath := filepath.Join(t.TempDir(), "routes.json")
+	badStartupCfg := config.RoutesConfig{
+		Pools: []config.PoolConfig{{
+			Name:        "p",
+			Instances:   []config.InstanceConfig{{URL: backend.URL}},
+			HealthCheck: &config.HealthCheckConfig{Enabled: boolPtr(false)},
+		}},
+		Routes: []config.RouteConfig{{ID: "r", PathPrefix: "/", Pool: "p", Timeout: strPtr("60s")}},
+	}
+	writeRoutesJSON(t, routesPath, badStartupCfg)
+
+	cfg := baseAppConfig(routesPath)
+	cfg.Server.WriteTimeout = 30 * time.Second
+	cfg.Server.RequestTimeout = 10 * time.Second
+	cfg.Proxy.ResponseHeaderTimeout = 5 * time.Second
+
+	var logBuf syncBuffer
+	logger, _ := logging.New(config.LogConfig{Level: "info", Format: "json"}, &logBuf)
+
+	if _, err := app.New(cfg, logger); err == nil || !strings.Contains(err.Error(), "WRITE_TIMEOUT") {
+		t.Fatalf("expected startup WRITE_TIMEOUT cross-validation error, got %v", err)
+	}
+
+	// Start with valid timeout (< 30s), then attempt reload with timeout >= 30s -> rejected, old snapshot stays live.
+	goodCfg := badStartupCfg
+	goodCfg.Routes = []config.RouteConfig{{ID: "r", PathPrefix: "/", Pool: "p", Timeout: strPtr("5s")}}
+	writeRoutesJSON(t, routesPath, goodCfg)
+
+	application, err := app.New(cfg, logger)
+	if err != nil {
+		t.Fatalf("app.New valid error: %v", err)
+	}
+	defer application.Close()
+
+	gw := httptest.NewServer(application.Router())
+	defer gw.Close()
+
+	writeRoutesJSON(t, routesPath, badStartupCfg)
+	if err := application.Reload(context.Background()); err == nil || !strings.Contains(err.Error(), "WRITE_TIMEOUT") {
+		t.Fatalf("expected reload WRITE_TIMEOUT rejection, got %v", err)
+	}
+
+	resp, err := gw.Client().Get(gw.URL + "/ok")
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("old snapshot should continue serving after failed reload: status=%v err=%v", resp, err)
+	}
+	resp.Body.Close()
+}

@@ -1,8 +1,10 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 )
@@ -51,4 +53,56 @@ func TestMockBackendAdminModes(t *testing.T) {
 
 	checkStatus(http.MethodPost, "/admin/mode?mode=ok", http.StatusOK)
 	checkStatus(http.MethodGet, "/echo", http.StatusOK)
+}
+
+func TestMockBackendBusyAndAdminStats(t *testing.T) {
+	var cur, peak atomic.Int64
+	var total atomic.Uint64
+	mux := http.NewServeMux()
+	mux.HandleFunc("/admin/stats", makeAdminStatsHandler(&cur, &peak, &total))
+	mux.HandleFunc("/busy", func(w http.ResponseWriter, r *http.Request) {
+		total.Add(1)
+		n := cur.Add(1)
+		for {
+			p := peak.Load()
+			if n <= p || peak.CompareAndSwap(p, n) {
+				break
+			}
+		}
+		defer cur.Add(-1)
+		handleBusy(w, r)
+	})
+
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			resp, err := srv.Client().Get(srv.URL + "/busy?hold=40ms")
+			if err == nil {
+				resp.Body.Close()
+			}
+		}()
+	}
+	wg.Wait()
+
+	resp, err := srv.Client().Get(srv.URL + "/admin/stats")
+	if err != nil {
+		t.Fatalf("GET /admin/stats failed: %v", err)
+	}
+	defer resp.Body.Close()
+	var st struct {
+		Current       int64  `json:"current"`
+		MaxConcurrent int64  `json:"max_concurrent"`
+		Total         uint64 `json:"total"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&st); err != nil {
+		t.Fatalf("Decode stats error: %v", err)
+	}
+	if st.Current != 0 || st.MaxConcurrent < 1 || st.Total != 4 {
+		t.Fatalf("unexpected mockbackend stats: %+v", st)
+	}
 }

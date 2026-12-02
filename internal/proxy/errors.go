@@ -37,9 +37,14 @@ func newErrorHandler(logger *slog.Logger) func(http.ResponseWriter, *http.Reques
 			return
 		}
 
+		var maxBytesErr *http.MaxBytesError
 		status := http.StatusBadGateway
 		clientMsg := "bad gateway"
-		if errors.Is(err, context.DeadlineExceeded) {
+		switch {
+		case errors.As(err, &maxBytesErr):
+			status = http.StatusRequestEntityTooLarge
+			clientMsg = "request_too_large"
+		case errors.Is(err, ErrAttemptTimeout) || errors.Is(err, context.DeadlineExceeded):
 			status = http.StatusGatewayTimeout
 			clientMsg = "gateway timeout"
 		}

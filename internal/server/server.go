@@ -13,12 +13,15 @@ import (
 
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/config"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/middleware"
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/overload"
 )
 
-// Server wraps http.Server with local /healthz handling, middleware wiring, and graceful shutdown.
+// Server wraps http.Server with local /healthz handling, middleware wiring, connection limiting,
+// MaxHeaderBytes enforcement, and graceful shutdown.
 type Server struct {
 	httpServer      *http.Server
 	shutdownTimeout time.Duration
+	maxConnections  int
 	transport       *http.Transport
 	logger          *slog.Logger
 }
@@ -60,12 +63,14 @@ func New(cfg config.ServerConfig, proxyHandler http.Handler, transport *http.Tra
 		ReadTimeout:       cfg.ReadTimeout,
 		WriteTimeout:      cfg.WriteTimeout,
 		IdleTimeout:       cfg.IdleTimeout,
+		MaxHeaderBytes:    cfg.MaxHeaderBytes,
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
 	}
 
 	return &Server{
 		httpServer:      httpSrv,
 		shutdownTimeout: cfg.ShutdownTimeout,
+		maxConnections:  cfg.MaxConnections,
 		transport:       transport,
 		logger:          logger,
 	}
@@ -80,9 +85,11 @@ func (s *Server) Run(ctx context.Context) error {
 	return s.Serve(ctx, ln)
 }
 
-// Serve accepts connections on ln until ctx is canceled, then drains in-flight requests
-// up to ShutdownTimeout before falling back to Close and closing idle upstream connections.
+// Serve accepts connections on ln (bounded by MaxConnections when > 0) until ctx is canceled,
+// then drains in-flight requests up to ShutdownTimeout before falling back to Close and closing
+// idle upstream connections.
 func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
+	ln = overload.WrapListener(ln, s.maxConnections)
 	serveErrCh := make(chan error, 1)
 	go func() {
 		serveErrCh <- s.httpServer.Serve(ln)

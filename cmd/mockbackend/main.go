@@ -33,18 +33,34 @@ func run() int {
 	healthy.Store(true)
 	var mode atomic.Value
 	mode.Store("ok")
+	var currentConns atomic.Int64
+	var maxConns atomic.Int64
+	var totalReqs atomic.Uint64
 
 	wrapMode := func(next http.HandlerFunc) http.HandlerFunc {
-		return makeModeHandler(&mode, next)
+		return func(w http.ResponseWriter, r *http.Request) {
+			totalReqs.Add(1)
+			cur := currentConns.Add(1)
+			for {
+				prev := maxConns.Load()
+				if cur <= prev || maxConns.CompareAndSwap(prev, cur) {
+					break
+				}
+			}
+			defer currentConns.Add(-1)
+			makeModeHandler(&mode, next)(w, r)
+		}
 	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", makeHealthzHandler(&healthy))
 	mux.HandleFunc("/admin/health", makeAdminHealthHandler(&healthy))
 	mux.HandleFunc("/admin/mode", makeAdminModeHandler(&mode))
+	mux.HandleFunc("/admin/stats", makeAdminStatsHandler(&currentConns, &maxConns, &totalReqs))
 	mux.HandleFunc("/echo", wrapMode(echo))
 	mux.HandleFunc("/status", wrapMode(handleStatus))
 	mux.HandleFunc("/slow", wrapMode(handleSlow))
+	mux.HandleFunc("/busy", wrapMode(handleBusy))
 	mux.HandleFunc("/stream", wrapMode(handleStream))
 	// Also echo prefixed paths (e.g. /users/echo, /orders/items) when testing routed pools.
 	mux.HandleFunc("/", wrapMode(echo))
@@ -238,6 +254,47 @@ func handleSlow(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
 		_, _ = fmt.Fprintf(w, `{"delayed":%q}`, delay.String())
+	case <-r.Context().Done():
+		return
+	}
+}
+
+func makeAdminStatsHandler(cur, peak *atomic.Int64, total *atomic.Uint64) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method == http.MethodPost && r.URL.Query().Get("reset") == "1" {
+			peak.Store(cur.Load())
+			total.Store(0)
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = fmt.Fprintf(w, `{"current":%d,"max_concurrent":%d,"total":%d}`, cur.Load(), peak.Load(), total.Load())
+	}
+}
+
+func handleBusy(w http.ResponseWriter, r *http.Request) {
+	hold := 100 * time.Millisecond
+	for _, param := range []string{"hold", "delay"} {
+		if raw := r.URL.Query().Get(param); raw != "" {
+			d, err := time.ParseDuration(raw)
+			if err != nil || d < 0 {
+				w.Header().Set("Content-Type", "application/json; charset=utf-8")
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"error":"invalid duration parameter"}`))
+				return
+			}
+			hold = d
+			break
+		}
+	}
+
+	timer := time.NewTimer(hold)
+	defer timer.Stop()
+
+	select {
+	case <-timer.C:
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = fmt.Fprintf(w, `{"held":%q}`, hold.String())
 	case <-r.Context().Done():
 		return
 	}

@@ -54,8 +54,9 @@ GATEWAY_TEST_REDIS_ADDR=127.0.0.1:6379 go test -tags integration -count=3 -timeo
 #   px.SetMode(faultproxy.Latency(100*time.Millisecond))
 #   px.SetMode(faultproxy.Pass)                   // restore normal forwarding
 
-# Circuit breaker benchmarks:
-#   go test -bench=. -benchmem -run=^$ ./internal/breaker/...
+# Circuit breaker & overload concurrency benchmarks:
+#   go test "-bench=." -benchmem '-run=^$' ./internal/breaker/... ./internal/overload/...
+#   go test -tags integration -race -count=1 -run "TestIntegrationBackpressure|TestIntegrationBulkhead|TestIntegrationCancellation" ./test/integration/...
 
 # 7. Tear down local Redis
 make redis-down

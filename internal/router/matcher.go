@@ -69,29 +69,27 @@ func (m *Matcher) Match(rawHost, rawPath string) (Match, bool) {
 
 	if host != "" {
 		if r, ok := matchSlice(m.byHost[host], cleanedPath); ok {
-			return Match{
-				RouteID:       r.ID,
-				Host:          r.Host,
-				PathPrefix:    r.PathPrefix,
-				Pool:          r.Pool,
-				DefaultPolicy: r.DefaultPolicy,
-				CleanedPath:   cleanedPath,
-			}, true
+			return toMatch(r, cleanedPath), true
 		}
 	}
 
 	if r, ok := matchSlice(m.hostless, cleanedPath); ok {
-		return Match{
-			RouteID:       r.ID,
-			Host:          r.Host,
-			PathPrefix:    r.PathPrefix,
-			Pool:          r.Pool,
-			DefaultPolicy: r.DefaultPolicy,
-			CleanedPath:   cleanedPath,
-		}, true
+		return toMatch(r, cleanedPath), true
 	}
 
 	return Match{}, false
+}
+
+func toMatch(r Route, cleanedPath string) Match {
+	return Match{
+		RouteID:       r.ID,
+		Host:          r.Host,
+		PathPrefix:    r.PathPrefix,
+		Pool:          r.Pool,
+		DefaultPolicy: r.DefaultPolicy,
+		Timeout:       r.Timeout,
+		CleanedPath:   cleanedPath,
+	}
 }
 
 // CleanPath normalizes a request path with path.Clean before matching.

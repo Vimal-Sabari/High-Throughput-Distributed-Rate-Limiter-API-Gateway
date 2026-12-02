@@ -27,13 +27,19 @@ func defaultValidConfig(routesFile string) config.Config {
 		LimiterBackend: config.LimiterBackendLocal,
 		InstanceID:     config.DefaultInstanceID(),
 		Server: config.ServerConfig{
-			ListenAddr:        ":8080",
-			ShutdownTimeout:   15 * time.Second,
-			ReadHeaderTimeout: 5 * time.Second,
-			ReadTimeout:       30 * time.Second,
-			WriteTimeout:      60 * time.Second,
-			IdleTimeout:       120 * time.Second,
-			RequestTimeout:    30 * time.Second,
+			ListenAddr:          ":8080",
+			ShutdownTimeout:     15 * time.Second,
+			ReadHeaderTimeout:   5 * time.Second,
+			ReadTimeout:         30 * time.Second,
+			WriteTimeout:        60 * time.Second,
+			IdleTimeout:         120 * time.Second,
+			RequestTimeout:      30 * time.Second,
+			MaxConnections:      10_000,
+			MaxInFlight:         5_000,
+			QueueSize:           0,
+			QueueTimeout:        100 * time.Millisecond,
+			MaxRequestBodyBytes: 10 * 1024 * 1024,
+			MaxHeaderBytes:      64 * 1024,
 		},
 		Proxy: config.ProxyConfig{
 			DialTimeout:           2 * time.Second,
@@ -133,6 +139,12 @@ func TestLoadValid(t *testing.T) {
 				"GATEWAY_WRITE_TIMEOUT":                    "45s",
 				"GATEWAY_IDLE_TIMEOUT":                     "90s",
 				"GATEWAY_REQUEST_TIMEOUT":                  "15s",
+				"GATEWAY_MAX_CONNECTIONS":                  "2000",
+				"GATEWAY_MAX_IN_FLIGHT":                    "1000",
+				"GATEWAY_QUEUE_SIZE":                       "50",
+				"GATEWAY_QUEUE_TIMEOUT":                    "75ms",
+				"GATEWAY_MAX_REQUEST_BODY_BYTES":           "2048",
+				"GATEWAY_MAX_HEADER_BYTES":                 "16384",
 				"GATEWAY_UPSTREAM_DIAL_TIMEOUT":            "3s",
 				"GATEWAY_UPSTREAM_TLS_HANDSHAKE_TIMEOUT":   "4s",
 				"GATEWAY_UPSTREAM_RESPONSE_HEADER_TIMEOUT": "8s",
@@ -170,13 +182,19 @@ func TestLoadValid(t *testing.T) {
 				LimiterBackend: config.LimiterBackendRedis,
 				InstanceID:     "gw-prod-01.us-east",
 				Server: config.ServerConfig{
-					ListenAddr:        "0.0.0.0:8443",
-					ShutdownTimeout:   20 * time.Second,
-					ReadHeaderTimeout: 2 * time.Second,
-					ReadTimeout:       10 * time.Second,
-					WriteTimeout:      45 * time.Second,
-					IdleTimeout:       90 * time.Second,
-					RequestTimeout:    15 * time.Second,
+					ListenAddr:          "0.0.0.0:8443",
+					ShutdownTimeout:     20 * time.Second,
+					ReadHeaderTimeout:   2 * time.Second,
+					ReadTimeout:         10 * time.Second,
+					WriteTimeout:        45 * time.Second,
+					IdleTimeout:         90 * time.Second,
+					RequestTimeout:      15 * time.Second,
+					MaxConnections:      2000,
+					MaxInFlight:         1000,
+					QueueSize:           50,
+					QueueTimeout:        75 * time.Millisecond,
+					MaxRequestBodyBytes: 2048,
+					MaxHeaderBytes:      16384,
 				},
 				Proxy: config.ProxyConfig{
 					DialTimeout:           3 * time.Second,
@@ -495,5 +513,52 @@ func TestRedisPasswordRedactedInFmtLogsAndErrors(t *testing.T) {
 	}))
 	if err == nil || strings.Contains(err.Error(), secret) {
 		t.Fatalf("error string leaked Redis password or was nil: %v", err)
+	}
+}
+
+func TestLoadOverloadSettingsAndValidation(t *testing.T) {
+	cfg, err := config.Load(mapGetenv(map[string]string{
+		"GATEWAY_ROUTES_FILE":            "routes.json",
+		"GATEWAY_MAX_CONNECTIONS":        "0",
+		"GATEWAY_MAX_IN_FLIGHT":          "0",
+		"GATEWAY_QUEUE_SIZE":             "25",
+		"GATEWAY_QUEUE_TIMEOUT":          "250ms",
+		"GATEWAY_MAX_REQUEST_BODY_BYTES": "0",
+		"GATEWAY_MAX_HEADER_BYTES":       "32768",
+	}))
+	if err != nil {
+		t.Fatalf("Load valid overload overrides error: %v", err)
+	}
+	if cfg.Server.MaxConnections != 0 ||
+		cfg.Server.MaxInFlight != 0 ||
+		cfg.Server.QueueSize != 25 ||
+		cfg.Server.QueueTimeout != 250*time.Millisecond ||
+		cfg.Server.MaxRequestBodyBytes != 0 ||
+		cfg.Server.MaxHeaderBytes != 32768 {
+		t.Fatalf("unexpected overload server config: %+v", cfg.Server)
+	}
+
+	_, err = config.Load(mapGetenv(map[string]string{
+		"GATEWAY_MAX_CONNECTIONS":        "-1",
+		"GATEWAY_MAX_IN_FLIGHT":          "-2",
+		"GATEWAY_QUEUE_SIZE":             "5",
+		"GATEWAY_QUEUE_TIMEOUT":          "0s",
+		"GATEWAY_MAX_REQUEST_BODY_BYTES": "-1",
+		"GATEWAY_MAX_HEADER_BYTES":       "0",
+	}))
+	if err == nil {
+		t.Fatal("expected aggregated error for invalid overload env settings")
+	}
+	msg := err.Error()
+	for _, want := range []string{
+		"GATEWAY_MAX_CONNECTIONS",
+		"GATEWAY_MAX_IN_FLIGHT",
+		"GATEWAY_QUEUE_TIMEOUT",
+		"GATEWAY_MAX_REQUEST_BODY_BYTES",
+		"GATEWAY_MAX_HEADER_BYTES",
+	} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("error %q missing %q", msg, want)
+		}
 	}
 }

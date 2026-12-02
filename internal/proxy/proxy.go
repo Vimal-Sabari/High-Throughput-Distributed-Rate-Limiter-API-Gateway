@@ -18,7 +18,7 @@ import (
 )
 
 // Proxy forwards routed HTTP requests to a healthy, circuit-closed instance selected from
-// the matched pool through RetryTransport -> BreakerTransport -> transport.
+// the matched pool through RetryTransport -> BreakerTransport -> AttemptTimeoutTransport -> transport.
 type Proxy struct {
 	rp             *httputil.ReverseProxy
 	errorHandler   func(http.ResponseWriter, *http.Request, error)
@@ -26,8 +26,18 @@ type Proxy struct {
 	requestTimeout time.Duration
 }
 
+// WithDefaultHeaderTimeout configures the fallback per-attempt response header timeout
+// used when a matched pool does not override header_timeout.
+func WithDefaultHeaderTimeout(d time.Duration) RetryOption {
+	return func(rt *RetryTransport) {
+		if d > 0 {
+			rt.defaultHeaderTimeout = d
+		}
+	}
+}
+
 // New constructs a reverse proxy using Rewrite for per-request target selection from context,
-// layering RetryTransport -> BreakerTransport over transport.
+// layering RetryTransport -> BreakerTransport -> AttemptTimeoutTransport over transport.
 func New(requestTimeout time.Duration, transport http.RoundTripper, logger *slog.Logger, retryOpts ...RetryOption) (*Proxy, error) {
 	if requestTimeout <= 0 {
 		return nil, errors.New("proxy: request timeout must be greater than 0")
@@ -40,8 +50,10 @@ func New(requestTimeout time.Duration, transport http.RoundTripper, logger *slog
 	}
 
 	errHandler := newErrorHandler(logger)
-	breakerRT := NewBreakerTransport(transport)
+	attemptRT := NewAttemptTimeoutTransport(transport, 0)
+	breakerRT := NewBreakerTransport(attemptRT)
 	retryRT := NewRetryTransport(breakerRT, logger, retryOpts...)
+	attemptRT.defaultHeaderTimeout = retryRT.defaultHeaderTimeout
 
 	rp := &httputil.ReverseProxy{
 		Transport:    retryRT,
@@ -162,7 +174,11 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Permit:          &permitCopy,
 		FailureStatuses: match.Pool.BreakerCfg.FailureStatuses,
 	})
-	ctx, cancel := context.WithTimeout(ctx, p.requestTimeout)
+	effectiveTimeout := p.requestTimeout
+	if match.Timeout > 0 {
+		effectiveTimeout = match.Timeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, effectiveTimeout)
 	defer cancel()
 
 	p.rp.ServeHTTP(w, r.WithContext(ctx))

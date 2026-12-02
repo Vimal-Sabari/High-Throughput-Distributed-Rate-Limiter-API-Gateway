@@ -2,7 +2,7 @@
 
 A Go-based distributed API gateway and rate limiter designed to enforce consistent per-client traffic policies across multiple gateway replicas backed by Redis, with explicit failure-handling semantics, circuit breaking, load shedding, and observability.
 
-> **Current status (Module 12):** Per-instance circuit breakers (10-bucket atomic ratio window, exponential open backoff, generation-safe half-open probing) and budgeted, opt-in per-pool retries (full-jitter backoff, bounded body buffering, alternate-instance exclusion) are implemented alongside distributed Redis rate limiting and outage fallback modes. Load shedding, per-route/per-try timeouts, and Prometheus metrics remain planned.
+> **Current status (Module 13):** Three-layer backpressure (`GATEWAY_MAX_CONNECTIONS` TCP semaphore, `GATEWAY_MAX_IN_FLIGHT` global shedding + optional bounded queue, per-pool `max_concurrent` bulkheads), `MAX_REQUEST_BODY_BYTES`/`MAX_HEADER_BYTES` guards, route total timeouts, and per-attempt `header_timeout` cancellation are implemented alongside circuit breakers, retries, and Redis rate limiting. Prometheus metrics and load-test tuning remain planned.
 
 ## Prerequisites
 
@@ -108,7 +108,11 @@ See [configs/gateway.example.json](configs/gateway.example.json) for a full exam
         "methods": ["GET", "HEAD", "OPTIONS"],
         "statuses": [502, 503, 504],
         "max_retry_body_bytes": 0
-      }
+      },
+      "header_timeout": "3s",
+      "max_concurrent": 200,
+      "queue_size": 0,
+      "queue_timeout": "50ms"
     }
   ],
   "policies": [
@@ -123,7 +127,7 @@ See [configs/gateway.example.json](configs/gateway.example.json) for a full exam
     }
   ],
   "routes": [
-    { "id": "users-default", "path_prefix": "/users", "pool": "users", "policy": "free" },
+    { "id": "users-default", "path_prefix": "/users", "pool": "users", "policy": "free", "timeout": "15s" },
     { "id": "orders-open",   "path_prefix": "/orders", "pool": "users" }
   ]
 }
@@ -131,6 +135,8 @@ See [configs/gateway.example.json](configs/gateway.example.json) for a full exam
 
 - **`pools[].circuit_breaker`** *(optional)*: Enabled by default per instance; see [docs/RESILIENCE.md](docs/RESILIENCE.md) for the state machine, 10-bucket failure ratio window, and failure status table. Pools support up to 64 instances.
 - **`pools[].retry`** *(optional)*: Disabled by default (`enabled: false`); enforces a 10s sliding retry budget (`max(requests * budget_ratio, 10 * budget_min_per_second)`), full-jitter backoff, and safe idempotent methods (`POST`/`PATCH` are rejected by validation).
+- **`pools[].header_timeout`**, **`max_concurrent`**, **`queue_size`**, **`queue_timeout`** *(optional)*: `header_timeout` (`> 0` and `<= GATEWAY_UPSTREAM_RESPONSE_HEADER_TIMEOUT`) limits per-attempt header wait; `max_concurrent` (`>= 0`, `0` = none) isolates per-pool concurrency with optional bounded `queue_size` (`>= 0`) and `queue_timeout` (`> 0` when `queue_size > 0`).
+- **`routes[].timeout`** *(optional)*: Overrides `GATEWAY_REQUEST_TIMEOUT` for a route (`> 0` and strictly `< GATEWAY_WRITE_TIMEOUT`).
 - **`policies`**: Unique `id` matching `^[a-z0-9][a-z0-9_-]{0,63}$`; `algorithm` in `{"token_bucket", "sliding_window"}`; optional `failure_mode` in `{"fail_closed", "fail_open", "bounded_local", "lease"}` (`fail_closed` default; `"lease"` requires `"token_bucket"`). `token_bucket` requires `limit > 0`, `per > 0`, `burst >= 1`; `sliding_window` requires `limit >= 1`, `window > 0`.
 - **`api_keys`**: `key_sha256` (64-char hex, unique), existing `policy`, non-empty unique `label`. Unknown/empty/oversized `X-API-Key` requests fail with `401` and never fall back to IP limiting.
 - **`routes[].policy`** *(optional)*: Default policy for anonymous/IP clients on that route; routes without `policy` are not rate limited for anonymous requests.
@@ -151,6 +157,12 @@ See [configs/gateway.example.json](configs/gateway.example.json) for a full exam
 | `GATEWAY_WRITE_TIMEOUT` | `60s` | Go duration `> 0` and `> GATEWAY_REQUEST_TIMEOUT` | Max time before timing out writes of the response. |
 | `GATEWAY_IDLE_TIMEOUT` | `120s` | Go duration `> 0` | Max idle keep-alive time between client requests. |
 | `GATEWAY_REQUEST_TIMEOUT` | `30s` | Go duration `> 0` | End-to-end proxy request deadline per request. |
+| `GATEWAY_MAX_CONNECTIONS` | `10000` | Integer `>= 0` (`0` = unlimited) | Max concurrent accepted client TCP sockets. |
+| `GATEWAY_MAX_IN_FLIGHT` | `5000` | Integer `>= 0` (`0` = unlimited) | Global concurrency cap before shed / wait queue. |
+| `GATEWAY_QUEUE_SIZE` | `0` | Integer `>= 0` (`0` = no queue) | Bounded global wait queue length when `MAX_IN_FLIGHT` is full. |
+| `GATEWAY_QUEUE_TIMEOUT` | `100ms` | Go duration (`> 0` when `QUEUE_SIZE > 0`) | Max wait time in global overload queue before `503 queue_timeout`. |
+| `GATEWAY_MAX_REQUEST_BODY_BYTES` | `10485760` | Integer `>= 0` (`0` = unlimited) | Max inbound request body bytes (`10 MiB` default; `413` on excess). |
+| `GATEWAY_MAX_HEADER_BYTES` | `65536` | Integer `> 0` | Applied to `http.Server.MaxHeaderBytes` (`431` on excess). |
 | `GATEWAY_UPSTREAM_DIAL_TIMEOUT` | `2s` | Go duration `> 0` | TCP connect timeout to upstream instances. |
 | `GATEWAY_UPSTREAM_TLS_HANDSHAKE_TIMEOUT` | `5s` | Go duration `> 0` | TLS handshake timeout with upstream instances. |
 | `GATEWAY_UPSTREAM_RESPONSE_HEADER_TIMEOUT` | `10s` | Go duration `> 0` | Max wait for upstream response headers after writing request. |
@@ -187,6 +199,7 @@ See [configs/gateway.example.json](configs/gateway.example.json) for a full exam
 - [docs/DISTRIBUTED_LIMITING.md](docs/DISTRIBUTED_LIMITING.md): Multi-replica quota bounds, reload semantics, and Compose verification workflow.
 - [docs/FAILURE_MODES.md](docs/FAILURE_MODES.md): Detector state machine, failure policies, local sizing bounds, Stage B leasing, and trade-offs.
 - [docs/RESILIENCE.md](docs/RESILIENCE.md): Per-instance circuit breakers, budgeted retries, full-jitter backoff, and amplification bounds.
+- [docs/OVERLOAD.md](docs/OVERLOAD.md): Connection/concurrency shedding, Little's Law sizing, deadlines, and body limits.
 - [ARCHITECTURE.md](ARCHITECTURE.md): Request lifecycle, security choices, and limitations.
 - [DEVELOPMENT.md](DEVELOPMENT.md): Contributor workflow and coding standards.
 - [docs/PROGRESS.md](docs/PROGRESS.md): Module-by-module implementation tracker.

@@ -71,6 +71,10 @@ func ClassifyAttempt(ctx context.Context, resp *http.Response, err error, failur
 		if errors.Is(err, context.Canceled) || (ctx != nil && errors.Is(ctx.Err(), context.Canceled)) {
 			return breaker.OutcomeIgnore
 		}
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			return breaker.OutcomeIgnore
+		}
 		return breaker.OutcomeFailure
 	}
 	if resp == nil {

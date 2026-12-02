@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/breaker"
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/overload"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/upstream"
 )
 
@@ -68,6 +69,10 @@ type PoolConfig struct {
 	HealthCheck    *HealthCheckConfig    `json:"health_check,omitempty"`
 	CircuitBreaker *CircuitBreakerConfig `json:"circuit_breaker,omitempty"`
 	Retry          *RetryConfig          `json:"retry,omitempty"`
+	HeaderTimeout  *string               `json:"header_timeout,omitempty"`
+	MaxConcurrent  *int                  `json:"max_concurrent,omitempty"`
+	QueueSize      *int                  `json:"queue_size,omitempty"`
+	QueueTimeout   *string               `json:"queue_timeout,omitempty"`
 }
 
 const (
@@ -102,11 +107,19 @@ type APIKeyConfig struct {
 
 // RouteConfig describes a single host/path-prefix routing rule targeting a pool.
 type RouteConfig struct {
-	ID         string `json:"id"`
-	Host       string `json:"host,omitempty"`
-	PathPrefix string `json:"path_prefix"`
-	Pool       string `json:"pool"`
-	Policy     string `json:"policy,omitempty"`
+	ID         string  `json:"id"`
+	Host       string  `json:"host,omitempty"`
+	PathPrefix string  `json:"path_prefix"`
+	Pool       string  `json:"pool"`
+	Policy     string  `json:"policy,omitempty"`
+	Timeout    *string `json:"timeout,omitempty"`
+}
+
+// RouteValidationLimits supplies global environment ceilings used when validating routes
+// and pool timeouts against server and proxy limits at startup and reload.
+type RouteValidationLimits struct {
+	WriteTimeout         time.Duration
+	HeaderTimeoutCeiling time.Duration
 }
 
 // RoutesConfig is the top-level schema of the JSON routes configuration file.
@@ -430,8 +443,84 @@ type routeConflictKey struct {
 	pathPrefix string
 }
 
-// Validate checks all pools, instances, health checks, and routes in cfg and returns every problem joined together.
+const defaultPoolQueueTimeout = 50 * time.Millisecond
+
+// ResolvePoolOverload converts optional pool bulkhead/queue fields into a validated overload.Config.
+func ResolvePoolOverload(pc PoolConfig) (overload.Config, error) {
+	var errs []error
+	res := overload.Config{}
+	if pc.MaxConcurrent != nil {
+		res.MaxConcurrent = *pc.MaxConcurrent
+	}
+	if pc.QueueSize != nil {
+		res.QueueSize = *pc.QueueSize
+	}
+	if pc.QueueTimeout != nil {
+		d, err := time.ParseDuration(*pc.QueueTimeout)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("queue_timeout %q: invalid duration: %w", *pc.QueueTimeout, err))
+		} else {
+			res.QueueTimeout = d
+		}
+	} else if res.QueueSize > 0 {
+		res.QueueTimeout = defaultPoolQueueTimeout
+	}
+
+	if err := res.Validate(); err != nil {
+		errs = append(errs, err)
+	}
+	if len(errs) > 0 {
+		return overload.Config{}, errors.Join(errs...)
+	}
+	return res, nil
+}
+
+// ResolvePoolHeaderTimeout parses optional pool header_timeout and verifies it is > 0 and
+// within ceiling (when ceiling > 0). Returns 0 when header_timeout is omitted.
+func ResolvePoolHeaderTimeout(raw *string, ceiling time.Duration) (time.Duration, error) {
+	if raw == nil {
+		return 0, nil
+	}
+	d, err := time.ParseDuration(*raw)
+	if err != nil {
+		return 0, fmt.Errorf("header_timeout %q: invalid duration: %w", *raw, err)
+	}
+	if d <= 0 {
+		return 0, fmt.Errorf("header_timeout %q: must be > 0", *raw)
+	}
+	if ceiling > 0 && d > ceiling {
+		return 0, fmt.Errorf("header_timeout (%s) must be <= global UPSTREAM_RESPONSE_HEADER_TIMEOUT ceiling (%s)", d, ceiling)
+	}
+	return d, nil
+}
+
+// ResolveRouteTimeout parses optional route timeout and verifies it is > 0 and
+// strictly less than writeTimeout (when writeTimeout > 0). Returns 0 when omitted.
+func ResolveRouteTimeout(raw *string, writeTimeout time.Duration) (time.Duration, error) {
+	if raw == nil {
+		return 0, nil
+	}
+	d, err := time.ParseDuration(*raw)
+	if err != nil {
+		return 0, fmt.Errorf("timeout %q: invalid duration: %w", *raw, err)
+	}
+	if d <= 0 {
+		return 0, fmt.Errorf("timeout %q: must be > 0", *raw)
+	}
+	if writeTimeout > 0 && d >= writeTimeout {
+		return 0, fmt.Errorf("timeout (%s) must be < WRITE_TIMEOUT (%s)", d, writeTimeout)
+	}
+	return d, nil
+}
+
+// Validate checks all pools, instances, health checks, resilience settings, and routes in cfg.
 func Validate(cfg RoutesConfig) error {
+	return ValidateWithLimits(cfg, RouteValidationLimits{})
+}
+
+// ValidateWithLimits checks all pools, instances, overload caps, policies, keys, and routes in cfg,
+// cross-checking per-route and per-pool timeouts against global env ceilings when supplied.
+func ValidateWithLimits(cfg RoutesConfig, limits RouteValidationLimits) error {
 	var errs []error
 
 	poolNames := make(map[string]struct{}, len(cfg.Pools))
@@ -455,6 +544,12 @@ func Validate(cfg RoutesConfig) error {
 		}
 		if _, err := ResolveRetry(pool.Retry); err != nil {
 			errs = append(errs, fmt.Errorf("pool %q retry: %w", poolLabel, err))
+		}
+		if _, err := ResolvePoolHeaderTimeout(pool.HeaderTimeout, limits.HeaderTimeoutCeiling); err != nil {
+			errs = append(errs, fmt.Errorf("pool %q: %w", poolLabel, err))
+		}
+		if _, err := ResolvePoolOverload(pool); err != nil {
+			errs = append(errs, fmt.Errorf("pool %q: %w", poolLabel, err))
 		}
 
 		if len(pool.Instances) == 0 {
@@ -575,6 +670,10 @@ func Validate(cfg RoutesConfig) error {
 			if _, exists := policyIDs[rt.Policy]; !exists {
 				errs = append(errs, fmt.Errorf("route %q: references unknown policy %q", routeLabel, rt.Policy))
 			}
+		}
+
+		if _, err := ResolveRouteTimeout(rt.Timeout, limits.WriteTimeout); err != nil {
+			errs = append(errs, fmt.Errorf("route %q: %w", routeLabel, err))
 		}
 
 		if prefixValid && hostValid {

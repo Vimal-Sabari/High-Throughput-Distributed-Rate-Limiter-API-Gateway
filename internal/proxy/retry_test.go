@@ -337,10 +337,17 @@ func TestRetryMaxAttemptsCapAndDeterministicBackoffAndCancel(t *testing.T) {
 	totalHits.Store(0)
 	poolCfg.Retry.BackoffBase = strPtr("2s")
 	poolCfg.Retry.BackoffMax = strPtr("4s")
-	hCancel, _, trCancel := buildResilientGateway(t, poolCfg, 5*time.Second, nil)
+	hCancel, _, trCancel := buildResilientGateway(
+		t,
+		poolCfg,
+		5*time.Second,
+		nil,
+		proxy.WithRetryRand(func(n int64) int64 { return n - 1 }),
+	)
 	defer trCancel.CloseIdleConnections()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(40*time.Millisecond, cancel)
 	defer cancel()
 	req := httptest.NewRequest(http.MethodGet, "http://gateway.local/x", nil).WithContext(ctx)
 	rec := httptest.NewRecorder()

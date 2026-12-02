@@ -36,7 +36,11 @@
         "methods": ["GET", "HEAD", "OPTIONS"],
         "statuses": [502, 503],
         "max_retry_body_bytes": 0
-      }
+      },
+      "header_timeout": "3s",
+      "max_concurrent": 200,
+      "queue_size": 0,
+      "queue_timeout": "50ms"
     },
     {
       "name": "orders",
@@ -79,7 +83,8 @@
       "id": "users-default",
       "path_prefix": "/users",
       "pool": "users",
-      "policy": "free"
+      "policy": "free",
+      "timeout": "15s"
     },
     {
       "id": "orders-default",

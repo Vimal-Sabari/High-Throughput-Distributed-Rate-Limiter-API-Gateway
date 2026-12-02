@@ -35,6 +35,12 @@ const (
 	envWriteTimeout                = "GATEWAY_WRITE_TIMEOUT"
 	envIdleTimeout                 = "GATEWAY_IDLE_TIMEOUT"
 	envRequestTimeout              = "GATEWAY_REQUEST_TIMEOUT"
+	envMaxConnections              = "GATEWAY_MAX_CONNECTIONS"
+	envMaxInFlight                 = "GATEWAY_MAX_IN_FLIGHT"
+	envQueueSize                   = "GATEWAY_QUEUE_SIZE"
+	envQueueTimeout                = "GATEWAY_QUEUE_TIMEOUT"
+	envMaxRequestBodyBytes         = "GATEWAY_MAX_REQUEST_BODY_BYTES"
+	envMaxHeaderBytes              = "GATEWAY_MAX_HEADER_BYTES"
 	envLogLevel                    = "GATEWAY_LOG_LEVEL"
 	envLogFormat                   = "GATEWAY_LOG_FORMAT"
 	envUpstreamDialTimeout         = "GATEWAY_UPSTREAM_DIAL_TIMEOUT"
@@ -72,6 +78,12 @@ const (
 	defaultWriteTimeout                = 60 * time.Second
 	defaultIdleTimeout                 = 120 * time.Second
 	defaultRequestTimeout              = 30 * time.Second
+	defaultMaxConnections              = 10_000
+	defaultMaxInFlight                 = 5_000
+	defaultQueueSize                   = 0
+	defaultQueueTimeout                = 100 * time.Millisecond
+	defaultMaxRequestBodyBytes         = int64(10 * 1024 * 1024) // 10485760
+	defaultMaxHeaderBytes              = 64 * 1024               // 65536
 	defaultLogLevel                    = "info"
 	defaultLogFormat                   = "json"
 	defaultUpstreamDialTimeout         = 2 * time.Second
@@ -113,15 +125,21 @@ func DefaultInstanceID() string {
 	return h
 }
 
-// ServerConfig holds HTTP server and request lifecycle timeout settings.
+// ServerConfig holds HTTP server, request lifecycle timeout, and overload/backpressure settings.
 type ServerConfig struct {
-	ListenAddr        string
-	ShutdownTimeout   time.Duration
-	ReadHeaderTimeout time.Duration
-	ReadTimeout       time.Duration
-	WriteTimeout      time.Duration
-	IdleTimeout       time.Duration
-	RequestTimeout    time.Duration
+	ListenAddr          string
+	ShutdownTimeout     time.Duration
+	ReadHeaderTimeout   time.Duration
+	ReadTimeout         time.Duration
+	WriteTimeout        time.Duration
+	IdleTimeout         time.Duration
+	RequestTimeout      time.Duration
+	MaxConnections      int
+	MaxInFlight         int
+	QueueSize           int
+	QueueTimeout        time.Duration
+	MaxRequestBodyBytes int64
+	MaxHeaderBytes      int
 }
 
 // ProxyConfig holds upstream transport connection pool settings shared across all pools.
@@ -259,13 +277,19 @@ func Load(getenv func(string) string) (Config, error) {
 		LimiterBackend: LimiterBackendLocal,
 		InstanceID:     DefaultInstanceID(),
 		Server: ServerConfig{
-			ListenAddr:        defaultListenAddr,
-			ShutdownTimeout:   defaultShutdownTimeout,
-			ReadHeaderTimeout: defaultReadHeaderTimeout,
-			ReadTimeout:       defaultReadTimeout,
-			WriteTimeout:      defaultWriteTimeout,
-			IdleTimeout:       defaultIdleTimeout,
-			RequestTimeout:    defaultRequestTimeout,
+			ListenAddr:          defaultListenAddr,
+			ShutdownTimeout:     defaultShutdownTimeout,
+			ReadHeaderTimeout:   defaultReadHeaderTimeout,
+			ReadTimeout:         defaultReadTimeout,
+			WriteTimeout:        defaultWriteTimeout,
+			IdleTimeout:         defaultIdleTimeout,
+			RequestTimeout:      defaultRequestTimeout,
+			MaxConnections:      defaultMaxConnections,
+			MaxInFlight:         defaultMaxInFlight,
+			QueueSize:           defaultQueueSize,
+			QueueTimeout:        defaultQueueTimeout,
+			MaxRequestBodyBytes: defaultMaxRequestBodyBytes,
+			MaxHeaderBytes:      defaultMaxHeaderBytes,
 		},
 		Proxy: ProxyConfig{
 			DialTimeout:           defaultUpstreamDialTimeout,
@@ -358,6 +382,20 @@ func Load(getenv func(string) string) (Config, error) {
 			envRequestTimeout, cfg.Server.RequestTimeout,
 		))
 	}
+
+	loadNonNegativeInt(getenv, envMaxConnections, &cfg.Server.MaxConnections, &errs)
+	loadNonNegativeInt(getenv, envMaxInFlight, &cfg.Server.MaxInFlight, &errs)
+	queueSizeOK := loadNonNegativeInt(getenv, envQueueSize, &cfg.Server.QueueSize, &errs)
+	queueTimeoutOK := loadNonNegativeDuration(getenv, envQueueTimeout, &cfg.Server.QueueTimeout, &errs)
+	if queueSizeOK && queueTimeoutOK && cfg.Server.QueueSize > 0 && cfg.Server.QueueTimeout <= 0 {
+		errs = append(errs, fmt.Errorf(
+			"%s=%s must be greater than 0 when %s=%d > 0",
+			envQueueTimeout, cfg.Server.QueueTimeout,
+			envQueueSize, cfg.Server.QueueSize,
+		))
+	}
+	loadNonNegativeInt64(getenv, envMaxRequestBodyBytes, &cfg.Server.MaxRequestBodyBytes, &errs)
+	loadPositiveInt(getenv, envMaxHeaderBytes, &cfg.Server.MaxHeaderBytes, &errs)
 
 	loadDuration(getenv, envUpstreamDialTimeout, &cfg.Proxy.DialTimeout, &errs)
 	loadDuration(getenv, envUpstreamTLSHandshakeTimeout, &cfg.Proxy.TLSHandshakeTimeout, &errs)
@@ -467,6 +505,24 @@ func loadDuration(getenv func(string) string, envName string, target *time.Durat
 	return true
 }
 
+func loadNonNegativeDuration(getenv func(string) string, envName string, target *time.Duration, errs *[]error) bool {
+	v := getenv(envName)
+	if v == "" {
+		return true
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil {
+		*errs = append(*errs, fmt.Errorf("%s=%q: invalid duration: %w", envName, v, err))
+		return false
+	}
+	if d < 0 {
+		*errs = append(*errs, fmt.Errorf("%s=%q: duration must be >= 0", envName, v))
+		return false
+	}
+	*target = d
+	return true
+}
+
 func loadPositiveInt(getenv func(string) string, envName string, target *int, errs *[]error) bool {
 	v := getenv(envName)
 	if v == "" {
@@ -479,6 +535,42 @@ func loadPositiveInt(getenv func(string) string, envName string, target *int, er
 	}
 	if n <= 0 {
 		*errs = append(*errs, fmt.Errorf("%s=%q: value must be greater than 0", envName, v))
+		return false
+	}
+	*target = n
+	return true
+}
+
+func loadNonNegativeInt(getenv func(string) string, envName string, target *int, errs *[]error) bool {
+	v := getenv(envName)
+	if v == "" {
+		return true
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		*errs = append(*errs, fmt.Errorf("%s=%q: invalid integer: %w", envName, v, err))
+		return false
+	}
+	if n < 0 {
+		*errs = append(*errs, fmt.Errorf("%s=%q: value must be >= 0", envName, v))
+		return false
+	}
+	*target = n
+	return true
+}
+
+func loadNonNegativeInt64(getenv func(string) string, envName string, target *int64, errs *[]error) bool {
+	v := getenv(envName)
+	if v == "" {
+		return true
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil {
+		*errs = append(*errs, fmt.Errorf("%s=%q: invalid integer: %w", envName, v, err))
+		return false
+	}
+	if n < 0 {
+		*errs = append(*errs, fmt.Errorf("%s=%q: value must be >= 0", envName, v))
 		return false
 	}
 	*target = n
