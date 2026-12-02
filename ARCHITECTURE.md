@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes the architecture of the High-Throughput Distributed Rate Limiter & API Gateway as of **Module 08**. Redis connectivity, collision-safe key construction, lossless TTL math, error classification, in-process rate-limit enforcement, dynamic routing, lock-free round-robin balancing, and active health checks are implemented; Lua-backed distributed rate limiting, failure policies, circuit breakers, load shedding, and metrics remain **planned**.
+This document describes the architecture of the High-Throughput Distributed Rate Limiter & API Gateway as of **Module 09**. Atomic Redis + Lua limiters (`TokenBucketLimiter`, `SlidingWindowLimiter`) are implemented as a library in `internal/ratelimit/redisstore`, while HTTP request-path traffic still uses the local Modules 05–06 limiters until Module 10 wiring; failure policies, circuit breakers, load shedding, and metrics remain **planned**.
 
 ## Implemented Request Lifecycle (Module 07)
 
@@ -63,11 +63,13 @@ Client
 - Emits IETF draft-style `RateLimit-Limit`, `RateLimit-Remaining`, and `RateLimit-Reset` headers (and `Retry-After` + `Cache-Control: no-store` on `429`) instead of legacy `X-RateLimit-*` headers.
 - Limiter errors (such as `ErrTooManyKeys`) currently fail closed with `503 {"error":"rate_limiter_unavailable"}`; configurable failure policies (`fail_open`, `fail_closed`, `bounded_local`, `lease`) are implemented in Module 11.
 
-## Known Limitations (Module 07)
-- **Local per-replica state only:** Counters live in process memory. Across `N` gateway replicas, clients hitting different replicas can consume roughly `N × limit` until distributed Redis + Lua limiting is added in Modules 08–10.
-- **Placeholder limiter error handling:** Limiter errors always return `503` fail-closed (Module 11 makes this configurable).
-- **State resets on policy change:** Modifying a policy's parameters creates a new limiter and discards prior counters for that policy.
+## Known Limitations (Module 09)
+- **Redis limiters not on the request path yet:** `TokenBucketLimiter` and `SlidingWindowLimiter` are implemented and verified as library components, while HTTP request handling still uses local per-replica limiters until Module 10 wiring.
 - **Fixed cost (`1` per request):** No per-endpoint or weighted token costs yet.
+- **Redis failover & persistence caveats:** Async replication can lose the most recent allowed decisions on primary crash, and promoted replica clocks may differ slightly (`ts > now` clamps safely); no strict global accuracy is claimed across failover.
+- **Sliding window memory is $O(\text{limit})$ per active key:** Bounded by `SlidingWindowConfig.MaxLimit` (default `100,000`).
+- **Placeholder limiter error handling:** Request-path limiter errors always return `503` fail-closed (Module 11 adds `fail_open`, `fail_closed`, `bounded_local`, and leasing).
+- **State resets on policy change:** Modifying a policy's parameters creates a new local limiter and discards prior counters for that policy.
 
 ## Component Inventory
 
@@ -77,10 +79,10 @@ Client
 | `internal/ratelimit/policy` | **Implemented (Module 07)** | Policy parsing, API-key SHA-256 lookup, `ClientID.Hash()`, reload-reusable `Registry`. |
 | `internal/middleware/ratelimit.go` | **Implemented (Module 07)** | Rate-limit enforcement between `Router` and `Proxy`, `401`/`429`/`503`, `RateLimit-*` headers. |
 | `cmd/hashkey` | **Implemented (Module 07)** | Reads API key from stdin and prints 64-char SHA-256 hex digest. |
-| `internal/config`, `router`, `app` | **Implemented (Modules 01–07)** | Policy/API-key schema, snapshot registry integration, `GATEWAY_TRUSTED_PROXIES`, `GATEWAY_LIMITER_MAX_KEYS`. |
+| `internal/config`, `router`, `app` | **Implemented (Modules 01–08)** | Policy/API-key schema, snapshot registry integration, Redis startup ping/close. |
 | `internal/ratelimit/{tokenbucket,slidingwindow}` | **Implemented (Modules 05–06)** | Sharded local token-bucket and sliding-window-log limiters. |
 | `internal/upstream`, `proxy`, `server` | **Implemented (Modules 02–04)** | Round-robin balancing, active health checks, reverse proxy, graceful shutdown. |
-| Redis Client, Keys & TTLs (`internal/ratelimit/redisstore`, `internal/testutil/redistest`) | **Implemented (Module 08)** | Bounded `go-redis/v9` pool, Cluster hash-tagged keys, lossless TTLs, error classification, startup ping, integration harness. |
-| Redis Lua Limiters (`internal/ratelimit/redisstore`) | **Planned (Modules 09–10)** | Atomic Lua token-bucket and sliding-window distributed `Limiter` implementations. |
+| Redis Store (`internal/ratelimit/redisstore`, `internal/testutil/redistest`) | **Implemented (Modules 08–09)** | Bounded `go-redis/v9` pool, Cluster keys, lossless TTLs, error classification, atomic Lua `TokenBucketLimiter` & `SlidingWindowLimiter` (library only). |
+| Gateway Redis Limiter Wiring (`policy`, `middleware`) | **Planned (Module 10)** | Route HTTP traffic through distributed Redis limiters. |
 | Fallback Policies (`internal/ratelimit/fallback`) | **Planned (Module 11)** | Redis health detector, `fail_open`/`fail_closed`/`bounded_local`/leasing. |
 | Circuit Breaker, Load Shedding, Metrics | **Planned (Modules 12–15)** | Passive failure isolation, bounded concurrency, Prometheus + Grafana. |

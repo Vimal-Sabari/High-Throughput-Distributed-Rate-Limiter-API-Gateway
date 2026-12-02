@@ -25,6 +25,26 @@ Work proceeds strictly module-by-module:
 | `make redis-down` | Stop local Redis test container. |
 | `make test-redis` | Run Redis integration tests against `GATEWAY_TEST_REDIS_ADDR` (defaults to `127.0.0.1:6379`). |
 
+### Running Redis Tests & Benchmarks
+
+```sh
+# 1. Start local Redis 7.4 test container
+make redis-up
+
+# 2. Run all unit + Redis integration tests under -race (add -count=20 for concurrency stress)
+GATEWAY_TEST_REDIS_ADDR=127.0.0.1:6379 go test -race -count=1 ./internal/ratelimit/redisstore/...
+GATEWAY_TEST_REDIS_ADDR=127.0.0.1:6379 go test -race -count=20 -run=TestConcurrency ./internal/ratelimit/redisstore/...
+
+# 3. Run optional SCRIPT FLUSH recovery test (only against a dedicated test Redis)
+GATEWAY_TEST_REDIS_ADDR=127.0.0.1:6379 GATEWAY_TEST_REDIS_ALLOW_SCRIPT_FLUSH=1 go test -race -run=TestRedisNoScriptRecoveryOnScriptFlush ./internal/ratelimit/redisstore/...
+
+# 4. Run Redis Lua script benchmarks (with client + server commandstats + ZSET memory)
+GATEWAY_TEST_REDIS_ADDR=localhost:6379 go test -bench=. -benchmem -run=^$ ./internal/ratelimit/redisstore/
+
+# 5. Tear down local Redis
+make redis-down
+```
+
 ## Third-Party Dependencies
 
 - **`github.com/redis/go-redis/v9` (`v9.24.1`)** *(added in Module 08)*: Chosen over `rueidis` and `redigo` for stable `redis.Scripter` support (used by Module 09–10 Lua scripts), idiomatic `context.Context` propagation (`ContextTimeoutEnabled`), configurable pool/dial bounds, and wide ecosystem compatibility.

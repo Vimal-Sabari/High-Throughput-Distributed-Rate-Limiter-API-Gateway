@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit"
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit/contract"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit/slidingwindow"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit/tokenbucket"
 )
@@ -101,6 +102,33 @@ func TestLimiterContract(t *testing.T) {
 			Window:  per,
 			MaxKeys: 1024,
 			Clock:   clk,
+		})
+		if err != nil {
+			t.Fatalf("slidingwindow.New error: %v", err)
+		}
+		return l, l.Close
+	})
+
+	contract.RunBehaviorTests(t, "tokenbucket", func(t *testing.T, rate int, per time.Duration, burst int) (ratelimit.Limiter, func()) {
+		t.Helper()
+		l, err := tokenbucket.New(tokenbucket.Config{
+			Rate:    rate,
+			Per:     per,
+			Burst:   burst,
+			MaxKeys: 1024,
+		})
+		if err != nil {
+			t.Fatalf("tokenbucket.New error: %v", err)
+		}
+		return l, l.Close
+	})
+
+	contract.RunBehaviorTests(t, "slidingwindow", func(t *testing.T, _ int, per time.Duration, burst int) (ratelimit.Limiter, func()) {
+		t.Helper()
+		l, err := slidingwindow.New(slidingwindow.Config{
+			Limit:   burst,
+			Window:  per,
+			MaxKeys: 1024,
 		})
 		if err != nil {
 			t.Fatalf("slidingwindow.New error: %v", err)

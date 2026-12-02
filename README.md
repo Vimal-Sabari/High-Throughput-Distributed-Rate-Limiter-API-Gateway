@@ -2,7 +2,7 @@
 
 A Go-based distributed API gateway and rate limiter designed to enforce consistent per-client traffic policies across multiple gateway replicas backed by Redis, with explicit failure-handling semantics, circuit breaking, load shedding, and observability.
 
-> **Current status (Module 08):** Bounded-latency Redis client integration (`go-redis/v9`), collision-safe Cluster hash-tagged keys, lossless TTL helpers, error classification, `GATEWAY_REDIS_*` configuration (with secret redaction), Docker Compose Redis test stack, and startup/shutdown hooks. Local in-process rate-limit middleware (`token_bucket` and `sliding_window`), per-route and per-API-key policy resolution, `cmd/hashkey`, trusted-proxy client IP extraction, and `SIGHUP` reloads remain active; Redis + Lua enforcement, failure policies, metrics, circuit breakers, and load shedding remain planned.
+> **Current status (Module 09):** Atomic Redis + Lua distributed limiters (`TokenBucketLimiter` and `SlidingWindowLimiter` implementing `ratelimit.Limiter` in `internal/ratelimit/redisstore`) are implemented as a tested library alongside bounded Redis connectivity, Cluster hash-tagged keys, lossless TTLs, error classification, and Docker Compose test tooling. HTTP request enforcement still runs on local in-process limiters; request-path wiring (Module 10), failure policies (Module 11), metrics, circuit breakers, and load shedding remain planned.
 
 ## Prerequisites
 
@@ -130,6 +130,7 @@ See [configs/gateway.example.json](configs/gateway.example.json) for a full exam
 - [docs/API.md](docs/API.md): Gateway endpoints, `RateLimit-*` headers, and error codes (`401`, `404`, `429`, `502`, `503`, `504`).
 - [docs/ALGORITHMS.md](docs/ALGORITHMS.md): Token bucket vs. sliding window log math, memory measurements, and benchmarks.
 - [docs/REDIS.md](docs/REDIS.md): Redis key schema, lossless TTL formulas, error classification, and local test stack.
+- [docs/REDIS_SCRIPTS.md](docs/REDIS_SCRIPTS.md): Line-by-line annotated Lua scripts, atomicity, precision (`2^52` bound), and failover caveats.
 - [ARCHITECTURE.md](ARCHITECTURE.md): Request lifecycle, security choices, and limitations.
 - [DEVELOPMENT.md](DEVELOPMENT.md): Contributor workflow and coding standards.
 - [docs/PROGRESS.md](docs/PROGRESS.md): Module-by-module implementation tracker.
