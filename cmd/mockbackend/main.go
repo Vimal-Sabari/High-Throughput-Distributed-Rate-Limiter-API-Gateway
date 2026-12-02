@@ -31,16 +31,23 @@ func run() int {
 	echo := makeEchoHandler(*addr)
 	var healthy atomic.Bool
 	healthy.Store(true)
+	var mode atomic.Value
+	mode.Store("ok")
+
+	wrapMode := func(next http.HandlerFunc) http.HandlerFunc {
+		return makeModeHandler(&mode, next)
+	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", makeHealthzHandler(&healthy))
 	mux.HandleFunc("/admin/health", makeAdminHealthHandler(&healthy))
-	mux.HandleFunc("/echo", echo)
-	mux.HandleFunc("/status", handleStatus)
-	mux.HandleFunc("/slow", handleSlow)
-	mux.HandleFunc("/stream", handleStream)
+	mux.HandleFunc("/admin/mode", makeAdminModeHandler(&mode))
+	mux.HandleFunc("/echo", wrapMode(echo))
+	mux.HandleFunc("/status", wrapMode(handleStatus))
+	mux.HandleFunc("/slow", wrapMode(handleSlow))
+	mux.HandleFunc("/stream", wrapMode(handleStream))
 	// Also echo prefixed paths (e.g. /users/echo, /orders/items) when testing routed pools.
-	mux.HandleFunc("/", echo)
+	mux.HandleFunc("/", wrapMode(echo))
 
 	srv := &http.Server{
 		Addr:              *addr,
@@ -112,6 +119,58 @@ func makeAdminHealthHandler(healthy *atomic.Bool) http.HandlerFunc {
 		default:
 			w.WriteHeader(http.StatusBadRequest)
 			_, _ = w.Write([]byte(`{"error":"invalid status; expected up or down"}`))
+		}
+	}
+}
+
+func makeAdminModeHandler(mode *atomic.Value) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			_, _ = w.Write([]byte(`{"error":"method not allowed; use POST"}`))
+			return
+		}
+		m := r.URL.Query().Get("mode")
+		switch m {
+		case "ok", "500", "503", "reset", "hang":
+			mode.Store(m)
+			w.WriteHeader(http.StatusOK)
+			_, _ = fmt.Fprintf(w, `{"mode":%q}`, m)
+		default:
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"invalid mode; expected ok, 500, 503, reset, or hang"}`))
+		}
+	}
+}
+
+func makeModeHandler(mode *atomic.Value, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		m, _ := mode.Load().(string)
+		switch m {
+		case "500":
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"error":"injected_500"}`))
+			return
+		case "503":
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"error":"injected_503"}`))
+			return
+		case "reset":
+			if hj, ok := w.(http.Hijacker); ok {
+				if conn, _, err := hj.Hijack(); err == nil {
+					_ = conn.Close()
+					return
+				}
+			}
+			panic(http.ErrAbortHandler)
+		case "hang":
+			<-r.Context().Done()
+			return
+		default:
+			next(w, r)
 		}
 	}
 }

@@ -2,7 +2,7 @@
 
 A Go-based distributed API gateway and rate limiter designed to enforce consistent per-client traffic policies across multiple gateway replicas backed by Redis, with explicit failure-handling semantics, circuit breaking, load shedding, and observability.
 
-> **Current status (Module 11):** Per-policy Redis outage handling (`fail_closed`, `fail_open`, `bounded_local`, and Stage B `lease`), single-flight request-driven `Detector` health probing, conservative local sizing, `Source`-aware headers, `internal/testutil/faultproxy` fault injection, and failure-injection multi-process tests are implemented alongside distributed Lua rate limiting. Circuit breakers, retries, load shedding, and Prometheus metrics remain planned.
+> **Current status (Module 12):** Per-instance circuit breakers (10-bucket atomic ratio window, exponential open backoff, generation-safe half-open probing) and budgeted, opt-in per-pool retries (full-jitter backoff, bounded body buffering, alternate-instance exclusion) are implemented alongside distributed Redis rate limiting and outage fallback modes. Load shedding, per-route/per-try timeouts, and Prometheus metrics remain planned.
 
 ## Prerequisites
 
@@ -86,6 +86,28 @@ See [configs/gateway.example.json](configs/gateway.example.json) for a full exam
         "timeout": "2s",
         "unhealthy_threshold": 3,
         "healthy_threshold": 2
+      },
+      "circuit_breaker": {
+        "enabled": true,
+        "window": "10s",
+        "min_requests": 20,
+        "failure_ratio": 0.5,
+        "open_timeout": "10s",
+        "max_open_timeout": "60s",
+        "half_open_max_requests": 1,
+        "half_open_successes": 2,
+        "failure_statuses": [502, 503, 504]
+      },
+      "retry": {
+        "enabled": false,
+        "max_attempts": 2,
+        "backoff_base": "25ms",
+        "backoff_max": "250ms",
+        "budget_ratio": 0.2,
+        "budget_min_per_second": 5,
+        "methods": ["GET", "HEAD", "OPTIONS"],
+        "statuses": [502, 503, 504],
+        "max_retry_body_bytes": 0
       }
     }
   ],
@@ -107,6 +129,8 @@ See [configs/gateway.example.json](configs/gateway.example.json) for a full exam
 }
 ```
 
+- **`pools[].circuit_breaker`** *(optional)*: Enabled by default per instance; see [docs/RESILIENCE.md](docs/RESILIENCE.md) for the state machine, 10-bucket failure ratio window, and failure status table. Pools support up to 64 instances.
+- **`pools[].retry`** *(optional)*: Disabled by default (`enabled: false`); enforces a 10s sliding retry budget (`max(requests * budget_ratio, 10 * budget_min_per_second)`), full-jitter backoff, and safe idempotent methods (`POST`/`PATCH` are rejected by validation).
 - **`policies`**: Unique `id` matching `^[a-z0-9][a-z0-9_-]{0,63}$`; `algorithm` in `{"token_bucket", "sliding_window"}`; optional `failure_mode` in `{"fail_closed", "fail_open", "bounded_local", "lease"}` (`fail_closed` default; `"lease"` requires `"token_bucket"`). `token_bucket` requires `limit > 0`, `per > 0`, `burst >= 1`; `sliding_window` requires `limit >= 1`, `window > 0`.
 - **`api_keys`**: `key_sha256` (64-char hex, unique), existing `policy`, non-empty unique `label`. Unknown/empty/oversized `X-API-Key` requests fail with `401` and never fall back to IP limiting.
 - **`routes[].policy`** *(optional)*: Default policy for anonymous/IP clients on that route; routes without `policy` are not rate limited for anonymous requests.
@@ -162,6 +186,7 @@ See [configs/gateway.example.json](configs/gateway.example.json) for a full exam
 - [docs/REDIS_SCRIPTS.md](docs/REDIS_SCRIPTS.md): Line-by-line annotated Lua scripts, atomicity, precision (`2^52` bound), and failover caveats.
 - [docs/DISTRIBUTED_LIMITING.md](docs/DISTRIBUTED_LIMITING.md): Multi-replica quota bounds, reload semantics, and Compose verification workflow.
 - [docs/FAILURE_MODES.md](docs/FAILURE_MODES.md): Detector state machine, failure policies, local sizing bounds, Stage B leasing, and trade-offs.
+- [docs/RESILIENCE.md](docs/RESILIENCE.md): Per-instance circuit breakers, budgeted retries, full-jitter backoff, and amplification bounds.
 - [ARCHITECTURE.md](ARCHITECTURE.md): Request lifecycle, security choices, and limitations.
 - [DEVELOPMENT.md](DEVELOPMENT.md): Contributor workflow and coding standards.
 - [docs/PROGRESS.md](docs/PROGRESS.md): Module-by-module implementation tracker.

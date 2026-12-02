@@ -1,6 +1,6 @@
 # Gateway HTTP API Reference
 
-This document specifies gateway-owned endpoints, rate-limit headers, and all gateway-generated error responses as of **Module 11**.
+This document specifies gateway-owned endpoints, rate-limit headers, and all gateway-generated error responses as of **Module 12**.
 
 ## Gateway-Owned Endpoints
 
@@ -36,7 +36,7 @@ For authoritative global decisions (`SourceRedis`) and standalone local-backend 
 | `RateLimit-Limit` | Allowed + `429` | Configured `Burst` (`token_bucket`) or `Limit` (`sliding_window`). |
 | `RateLimit-Remaining` | Allowed + `429` | Whole tokens/requests remaining after this decision (`>= 0`). |
 | `RateLimit-Reset` | Allowed + `429` | Integer seconds (rounded up) until the bucket/window is completely reset (`0` if already full). |
-| `Retry-After` | `429`, `503` (`no_healthy_upstream`) | Integer seconds (rounded up, `>= 1`) before retrying. |
+| `Retry-After` | `429`, `503` (`no_healthy_upstream`, `circuit_open`) | Integer seconds (rounded up, `>= 1`) before retrying (`circuit_open` uses earliest open-breaker recovery delay). |
 | `Cache-Control` | `401`, `429`, `503` (`rate_limiter_unavailable`) | `no-store` to prevent downstream caches from caching rejected responses. |
 
 ## Gateway-Generated Error Status Codes
@@ -50,5 +50,6 @@ All gateway-generated errors return `Content-Type: application/json; charset=utf
 | `429 Too Many Requests` | `rate_limit_exceeded` | Client exhausted its policy quota; includes `RateLimit-*`, `Retry-After`, and `Cache-Control: no-store`. | `{"error":"rate_limit_exceeded","request_id":"<id>","retry_after_seconds":<N>}` |
 | `502 Bad Gateway` | `bad_gateway` | Upstream connection error, TLS failure, or invalid upstream response before headers. | `{"error":"bad_gateway","request_id":"<id>"}` |
 | `503 Service Unavailable` | `no_healthy_upstream` | All instances in the matched upstream pool failed active health checks (includes `Retry-After: 1`). | `{"error":"no_healthy_upstream","request_id":"<id>"}` |
+| `503 Service Unavailable` | `circuit_open` | At least one healthy instance exists, but every healthy instance's circuit breaker is `open` (includes rounded-up `Retry-After >= 1`). | `{"error":"circuit_open","request_id":"<id>"}` |
 | `503 Service Unavailable` | `rate_limiter_unavailable` | Redis unavailable under `fail_closed` (or exhausted `lease` / local `ErrTooManyKeys` fallback); includes `Retry-After: 1`. | `{"error":"rate_limiter_unavailable","request_id":"<id>"}` |
 | `504 Gateway Timeout` | `gateway_timeout` (`"gateway timeout"`) | Request exceeded `GATEWAY_REQUEST_TIMEOUT` before upstream headers arrived. | `{"error":"gateway timeout","request_id":"<id>"}` |

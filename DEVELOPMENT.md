@@ -44,12 +44,18 @@ GATEWAY_TEST_REDIS_ADDR=localhost:6379 go test -bench=. -benchmem -run=^$ ./inte
 # 5. Run multi-process integration suite (Unix/Linux; skips on Windows)
 GATEWAY_TEST_REDIS_ADDR=127.0.0.1:6379 go test -tags integration -count=3 -timeout 20m -v ./test/integration/...
 
-# 6. Fault-proxy usage (in-process & integration fault injection)
+# 6. Fault-proxy & Mock Backend Failure Injection
+# Mock backend exposes POST /admin/mode?mode=ok|500|503|reset|hang (while leaving GET /healthz 200 OK):
+#   curl -X POST "http://127.0.0.1:9001/admin/mode?mode=503"
+#
 # Wrap Redis behind internal/testutil/faultproxy.New(redisAddr) and switch modes dynamically:
 #   px.SetMode(faultproxy.Blackhole)              // keep conns open, drop bytes (OpTimeout tests)
 #   px.SetMode(faultproxy.Refuse)                 // drop active conns + refuse new dials
 #   px.SetMode(faultproxy.Latency(100*time.Millisecond))
 #   px.SetMode(faultproxy.Pass)                   // restore normal forwarding
+
+# Circuit breaker benchmarks:
+#   go test -bench=. -benchmem -run=^$ ./internal/breaker/...
 
 # 7. Tear down local Redis
 make redis-down

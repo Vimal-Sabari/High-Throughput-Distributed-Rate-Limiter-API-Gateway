@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httputil"
+	"strconv"
 	"time"
 
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/middleware"
@@ -15,7 +17,8 @@ import (
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/upstream"
 )
 
-// Proxy forwards routed HTTP requests to a healthy instance selected from the matched pool.
+// Proxy forwards routed HTTP requests to a healthy, circuit-closed instance selected from
+// the matched pool through RetryTransport -> BreakerTransport -> transport.
 type Proxy struct {
 	rp             *httputil.ReverseProxy
 	errorHandler   func(http.ResponseWriter, *http.Request, error)
@@ -23,8 +26,9 @@ type Proxy struct {
 	requestTimeout time.Duration
 }
 
-// New constructs a reverse proxy using Rewrite for per-request target selection from context.
-func New(requestTimeout time.Duration, transport http.RoundTripper, logger *slog.Logger) (*Proxy, error) {
+// New constructs a reverse proxy using Rewrite for per-request target selection from context,
+// layering RetryTransport -> BreakerTransport over transport.
+func New(requestTimeout time.Duration, transport http.RoundTripper, logger *slog.Logger, retryOpts ...RetryOption) (*Proxy, error) {
 	if requestTimeout <= 0 {
 		return nil, errors.New("proxy: request timeout must be greater than 0")
 	}
@@ -36,9 +40,11 @@ func New(requestTimeout time.Duration, transport http.RoundTripper, logger *slog
 	}
 
 	errHandler := newErrorHandler(logger)
+	breakerRT := NewBreakerTransport(transport)
+	retryRT := NewRetryTransport(breakerRT, logger, retryOpts...)
 
 	rp := &httputil.ReverseProxy{
-		Transport:    transport,
+		Transport:    retryRT,
 		ErrorHandler: errHandler,
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			inst, ok := upstream.InstanceFromContext(pr.In.Context())
@@ -84,9 +90,36 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	inst := match.Pool.Pick()
+	inst, pickRes := match.Pool.PickWithExclude(0)
 	if inst == nil || inst.URL == nil {
 		reqID := middleware.RequestIDFromContext(r.Context())
+		if pickRes.Status == upstream.PickCircuitOpen {
+			retrySec := ceilSeconds(pickRes.RetryAfter)
+			if retrySec < 1 {
+				retrySec = 1
+			}
+			p.logger.WarnContext(
+				r.Context(),
+				"upstream circuit breaker open",
+				slog.String("pool", match.Pool.Name),
+				slog.String("route_id", match.RouteID),
+				slog.String("request_id", reqID),
+				slog.Int64("retry_after_seconds", retrySec),
+			)
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Retry-After", strconv.FormatInt(retrySec, 10))
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_ = json.NewEncoder(w).Encode(struct {
+				Error     string `json:"error"`
+				RequestID string `json:"request_id,omitempty"`
+			}{
+				Error:     "circuit_open",
+				RequestID: reqID,
+			})
+			return
+		}
+
 		p.logger.WarnContext(
 			r.Context(),
 			"no healthy upstream instance available",
@@ -107,9 +140,67 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx := upstream.WithInstance(r.Context(), inst)
+	ctx := r.Context()
+	if match.Pool.Retry.Enabled &&
+		match.Pool.Retry.MaxAttempts > 1 &&
+		match.Pool.Retry.MaxRetryBodyBytes > 0 &&
+		match.Pool.Retry.Methods[r.Method] &&
+		r.Body != nil && r.Body != http.NoBody &&
+		r.ContentLength > 0 && r.ContentLength <= match.Pool.Retry.MaxRetryBodyBytes {
+		var bodyOK bool
+		var bodyBytes []byte
+		r, bodyBytes, bodyOK = bufferBoundedBody(r, match.Pool.Retry.MaxRetryBodyBytes)
+		if bodyOK {
+			ctx = withReplayBodyInfo(ctx, replayBodyInfo{retryable: true, body: bodyBytes})
+		}
+	}
+
+	permitCopy := pickRes.Permit
+	ctx = upstream.WithInstance(ctx, inst)
+	ctx = WithAttempt(ctx, &AttemptState{
+		Instance:        inst,
+		Permit:          &permitCopy,
+		FailureStatuses: match.Pool.BreakerCfg.FailureStatuses,
+	})
 	ctx, cancel := context.WithTimeout(ctx, p.requestTimeout)
 	defer cancel()
 
 	p.rp.ServeHTTP(w, r.WithContext(ctx))
+}
+
+func ceilSeconds(d time.Duration) int64 {
+	if d <= 0 {
+		return 0
+	}
+	return int64((d + time.Second - 1) / time.Second)
+}
+
+func bufferBoundedBody(r *http.Request, limit int64) (*http.Request, []byte, bool) {
+	orig := r.Body
+	data, err := io.ReadAll(io.LimitReader(orig, limit+1))
+	if err != nil {
+		// Leave body wrapped so ReverseProxy handles read error naturally without retrying.
+		r.Body = struct {
+			io.Reader
+			io.Closer
+		}{
+			Reader: io.MultiReader(bytes.NewReader(data), orig),
+			Closer: orig,
+		}
+		return r, nil, false
+	}
+	if int64(len(data)) > limit {
+		r.Body = struct {
+			io.Reader
+			io.Closer
+		}{
+			Reader: io.MultiReader(bytes.NewReader(data), orig),
+			Closer: orig,
+		}
+		return r, nil, false
+	}
+	_ = orig.Close()
+	r.Body = io.NopCloser(bytes.NewReader(data))
+	r.ContentLength = int64(len(data))
+	return r, data, true
 }

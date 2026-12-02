@@ -4,21 +4,23 @@ import (
 	"context"
 	"net/url"
 	"sync/atomic"
+
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/breaker"
 )
 
-// Instance represents a single backend endpoint and its current health state.
+// Instance represents a single backend endpoint, its active health state, and its circuit breaker.
 //
-// Consecutive success/failure counters are intentionally NOT stored here; they are
-// owned exclusively by that instance's single health-checker goroutine so no mutex
-// is ever needed for state transitions or request-path reads.
+// Active health consecutive success/failure counters are owned exclusively by the single
+// health-checker goroutine; Breaker handles request-path failure tracking independently.
 type Instance struct {
-	URL     *url.URL
-	healthy atomic.Bool
+	URL      *url.URL
+	Index    int
+	PoolName string
+	Breaker  *breaker.Breaker
+	healthy  atomic.Bool
 }
 
-// NewInstance creates an Instance initialized as optimistically healthy.
-// Optimistic startup avoids initial 503s while probes warm up, at the trade-off
-// of a brief window where a dead instance could receive traffic before failing probes.
+// NewInstance creates an Instance initialized as optimistically healthy with a nil (always-closed) breaker.
 func NewInstance(u *url.URL) *Instance {
 	inst := &Instance{URL: u}
 	inst.healthy.Store(true)

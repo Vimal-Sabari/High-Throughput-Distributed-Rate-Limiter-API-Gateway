@@ -14,6 +14,28 @@
         "timeout": "2s",
         "unhealthy_threshold": 3,
         "healthy_threshold": 2
+      },
+      "circuit_breaker": {
+        "enabled": true,
+        "window": "10s",
+        "min_requests": 20,
+        "failure_ratio": 0.5,
+        "open_timeout": "10s",
+        "max_open_timeout": "60s",
+        "half_open_max_requests": 1,
+        "half_open_successes": 2,
+        "failure_statuses": [502, 503, 504]
+      },
+      "retry": {
+        "enabled": false,
+        "max_attempts": 2,
+        "backoff_base": "25ms",
+        "backoff_max": "250ms",
+        "budget_ratio": 0.1,
+        "budget_min_per_second": 1,
+        "methods": ["GET", "HEAD", "OPTIONS"],
+        "statuses": [502, 503],
+        "max_retry_body_bytes": 0
       }
     },
     {

@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/url"
 	"os"
 	"regexp"
 	"strings"
 	"time"
 
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/breaker"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/upstream"
 )
 
@@ -33,11 +35,39 @@ type HealthCheckConfig struct {
 	HealthyThreshold   *int    `json:"healthy_threshold,omitempty"`
 }
 
+// CircuitBreakerConfig describes optional per-pool circuit breaker settings in the routes file.
+type CircuitBreakerConfig struct {
+	Enabled             *bool    `json:"enabled,omitempty"`
+	Window              *string  `json:"window,omitempty"`
+	MinRequests         *int     `json:"min_requests,omitempty"`
+	FailureRatio        *float64 `json:"failure_ratio,omitempty"`
+	OpenTimeout         *string  `json:"open_timeout,omitempty"`
+	MaxOpenTimeout      *string  `json:"max_open_timeout,omitempty"`
+	HalfOpenMaxRequests *int     `json:"half_open_max_requests,omitempty"`
+	HalfOpenSuccesses   *int     `json:"half_open_successes,omitempty"`
+	FailureStatuses     []int    `json:"failure_statuses,omitempty"`
+}
+
+// RetryConfig describes optional per-pool retry and budget settings in the routes file.
+type RetryConfig struct {
+	Enabled            *bool    `json:"enabled,omitempty"`
+	MaxAttempts        *int     `json:"max_attempts,omitempty"`
+	BackoffBase        *string  `json:"backoff_base,omitempty"`
+	BackoffMax         *string  `json:"backoff_max,omitempty"`
+	BudgetRatio        *float64 `json:"budget_ratio,omitempty"`
+	BudgetMinPerSecond *int     `json:"budget_min_per_second,omitempty"`
+	Methods            []string `json:"methods,omitempty"`
+	Statuses           []int    `json:"statuses,omitempty"`
+	MaxRetryBodyBytes  *int64   `json:"max_retry_body_bytes,omitempty"`
+}
+
 // PoolConfig describes a named pool of backend instances.
 type PoolConfig struct {
-	Name        string             `json:"name"`
-	Instances   []InstanceConfig   `json:"instances"`
-	HealthCheck *HealthCheckConfig `json:"health_check,omitempty"`
+	Name           string                `json:"name"`
+	Instances      []InstanceConfig      `json:"instances"`
+	HealthCheck    *HealthCheckConfig    `json:"health_check,omitempty"`
+	CircuitBreaker *CircuitBreakerConfig `json:"circuit_breaker,omitempty"`
+	Retry          *RetryConfig          `json:"retry,omitempty"`
 }
 
 const (
@@ -196,6 +226,205 @@ func ResolveHealthCheck(hc *HealthCheckConfig) (upstream.HealthCheckConfig, erro
 	return res, nil
 }
 
+// ResolveCircuitBreaker converts optional pool circuit_breaker JSON config into a validated
+// breaker.Config, applying Module 12 defaults for omitted fields.
+func ResolveCircuitBreaker(cb *CircuitBreakerConfig) (breaker.Config, error) {
+	res := breaker.DefaultConfig()
+	if cb == nil {
+		return res, nil
+	}
+
+	var errs []error
+	if cb.Enabled != nil {
+		res.Enabled = *cb.Enabled
+	}
+	if cb.Window != nil {
+		d, err := time.ParseDuration(*cb.Window)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("window %q: invalid duration: %w", *cb.Window, err))
+		} else if d <= 0 {
+			errs = append(errs, fmt.Errorf("window %q: must be > 0", *cb.Window))
+		} else {
+			res.Window = d
+		}
+	}
+	if cb.MinRequests != nil {
+		res.MinRequests = *cb.MinRequests
+	}
+	if cb.FailureRatio != nil {
+		res.FailureRatio = *cb.FailureRatio
+	}
+
+	openValid := true
+	if cb.OpenTimeout != nil {
+		d, err := time.ParseDuration(*cb.OpenTimeout)
+		if err != nil {
+			openValid = false
+			errs = append(errs, fmt.Errorf("open_timeout %q: invalid duration: %w", *cb.OpenTimeout, err))
+		} else if d <= 0 {
+			openValid = false
+			errs = append(errs, fmt.Errorf("open_timeout %q: must be > 0", *cb.OpenTimeout))
+		} else {
+			res.OpenTimeout = d
+		}
+	}
+	maxValid := true
+	if cb.MaxOpenTimeout != nil {
+		d, err := time.ParseDuration(*cb.MaxOpenTimeout)
+		if err != nil {
+			maxValid = false
+			errs = append(errs, fmt.Errorf("max_open_timeout %q: invalid duration: %w", *cb.MaxOpenTimeout, err))
+		} else if d <= 0 {
+			maxValid = false
+			errs = append(errs, fmt.Errorf("max_open_timeout %q: must be > 0", *cb.MaxOpenTimeout))
+		} else {
+			res.MaxOpenTimeout = d
+		}
+	}
+	if openValid && maxValid && res.OpenTimeout > res.MaxOpenTimeout {
+		errs = append(errs, fmt.Errorf("open_timeout (%s) must be <= max_open_timeout (%s)", res.OpenTimeout, res.MaxOpenTimeout))
+	}
+
+	if cb.HalfOpenMaxRequests != nil {
+		res.HalfOpenMaxRequests = *cb.HalfOpenMaxRequests
+	}
+	if cb.HalfOpenSuccesses != nil {
+		res.HalfOpenSuccesses = *cb.HalfOpenSuccesses
+	}
+	if cb.FailureStatuses != nil {
+		res.FailureStatuses = append([]int(nil), cb.FailureStatuses...)
+	}
+
+	if err := res.Validate(); err != nil {
+		errs = append(errs, err)
+	}
+	if len(errs) > 0 {
+		return breaker.Config{}, errors.Join(errs...)
+	}
+	return res, nil
+}
+
+const maxRetryBodyBytesLimit = 1 << 20 // 1 MiB
+
+// ResolveRetry converts optional pool retry JSON config into a validated upstream.RetryPolicy,
+// applying Module 12 defaults for omitted fields.
+func ResolveRetry(rc *RetryConfig) (upstream.RetryPolicy, error) {
+	res := upstream.RetryPolicy{
+		Enabled:            false,
+		MaxAttempts:        2,
+		BackoffBase:        25 * time.Millisecond,
+		BackoffMax:         250 * time.Millisecond,
+		BudgetRatio:        0.1,
+		BudgetMinPerSecond: 1,
+		Methods: map[string]bool{
+			"GET":     true,
+			"HEAD":    true,
+			"OPTIONS": true,
+		},
+		Statuses: map[int]bool{
+			502: true,
+			503: true,
+		},
+		MaxRetryBodyBytes: 0,
+	}
+	if rc == nil {
+		return res, nil
+	}
+
+	var errs []error
+	if rc.Enabled != nil {
+		res.Enabled = *rc.Enabled
+	}
+	if rc.MaxAttempts != nil {
+		res.MaxAttempts = *rc.MaxAttempts
+	}
+	if res.MaxAttempts < 1 || res.MaxAttempts > 4 {
+		errs = append(errs, fmt.Errorf("max_attempts (%d) must be between 1 and 4", res.MaxAttempts))
+	}
+
+	baseValid := true
+	if rc.BackoffBase != nil {
+		d, err := time.ParseDuration(*rc.BackoffBase)
+		if err != nil {
+			baseValid = false
+			errs = append(errs, fmt.Errorf("backoff_base %q: invalid duration: %w", *rc.BackoffBase, err))
+		} else if d <= 0 {
+			baseValid = false
+			errs = append(errs, fmt.Errorf("backoff_base %q: must be > 0", *rc.BackoffBase))
+		} else {
+			res.BackoffBase = d
+		}
+	}
+	maxValid := true
+	if rc.BackoffMax != nil {
+		d, err := time.ParseDuration(*rc.BackoffMax)
+		if err != nil {
+			maxValid = false
+			errs = append(errs, fmt.Errorf("backoff_max %q: invalid duration: %w", *rc.BackoffMax, err))
+		} else if d <= 0 {
+			maxValid = false
+			errs = append(errs, fmt.Errorf("backoff_max %q: must be > 0", *rc.BackoffMax))
+		} else {
+			res.BackoffMax = d
+		}
+	}
+	if baseValid && maxValid && res.BackoffBase > res.BackoffMax {
+		errs = append(errs, fmt.Errorf("backoff_base (%s) must be <= backoff_max (%s)", res.BackoffBase, res.BackoffMax))
+	}
+
+	if rc.BudgetRatio != nil {
+		res.BudgetRatio = *rc.BudgetRatio
+	}
+	if math.IsNaN(res.BudgetRatio) || res.BudgetRatio < 0 || res.BudgetRatio > 1 {
+		errs = append(errs, fmt.Errorf("budget_ratio (%v) must be in [0, 1]", res.BudgetRatio))
+	}
+	if rc.BudgetMinPerSecond != nil {
+		res.BudgetMinPerSecond = *rc.BudgetMinPerSecond
+	}
+	if res.BudgetMinPerSecond < 0 {
+		errs = append(errs, fmt.Errorf("budget_min_per_second (%d) must be >= 0", res.BudgetMinPerSecond))
+	}
+
+	if rc.Methods != nil {
+		methods := make(map[string]bool, len(rc.Methods))
+		for _, m := range rc.Methods {
+			switch m {
+			case "GET", "HEAD", "OPTIONS", "PUT", "DELETE":
+				methods[m] = true
+			case "POST", "PATCH":
+				errs = append(errs, fmt.Errorf("method %q rejected: non-idempotent mutating requests risk duplicate side effects on retry", m))
+			default:
+				errs = append(errs, fmt.Errorf("method %q invalid (allowed uppercase safe/idempotent methods: GET, HEAD, OPTIONS, PUT, DELETE)", m))
+			}
+		}
+		res.Methods = methods
+	}
+
+	if rc.Statuses != nil {
+		statuses := make(map[int]bool, len(rc.Statuses))
+		for i, code := range rc.Statuses {
+			if code < 100 || code > 599 {
+				errs = append(errs, fmt.Errorf("statuses[%d]=%d must be in 100-599", i, code))
+			} else {
+				statuses[code] = true
+			}
+		}
+		res.Statuses = statuses
+	}
+
+	if rc.MaxRetryBodyBytes != nil {
+		res.MaxRetryBodyBytes = *rc.MaxRetryBodyBytes
+	}
+	if res.MaxRetryBodyBytes < 0 || res.MaxRetryBodyBytes > maxRetryBodyBytesLimit {
+		errs = append(errs, fmt.Errorf("max_retry_body_bytes (%d) must be in [0, %d]", res.MaxRetryBodyBytes, maxRetryBodyBytesLimit))
+	}
+
+	if len(errs) > 0 {
+		return upstream.RetryPolicy{}, errors.Join(errs...)
+	}
+	return res, nil
+}
+
 type routeConflictKey struct {
 	host       string
 	pathPrefix string
@@ -221,10 +450,19 @@ func Validate(cfg RoutesConfig) error {
 		if _, err := ResolveHealthCheck(pool.HealthCheck); err != nil {
 			errs = append(errs, fmt.Errorf("pool %q health_check: %w", poolLabel, err))
 		}
+		if _, err := ResolveCircuitBreaker(pool.CircuitBreaker); err != nil {
+			errs = append(errs, fmt.Errorf("pool %q circuit_breaker: %w", poolLabel, err))
+		}
+		if _, err := ResolveRetry(pool.Retry); err != nil {
+			errs = append(errs, fmt.Errorf("pool %q retry: %w", poolLabel, err))
+		}
 
 		if len(pool.Instances) == 0 {
 			errs = append(errs, fmt.Errorf("pool %q: must have at least 1 instance", poolLabel))
 			continue
+		}
+		if len(pool.Instances) > upstream.MaxPoolInstances {
+			errs = append(errs, fmt.Errorf("pool %q: has %d instances, maximum allowed is %d (uint64 exclusion bitmask limit)", poolLabel, len(pool.Instances), upstream.MaxPoolInstances))
 		}
 
 		seenURLs := make(map[string]struct{}, len(pool.Instances))

@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -617,5 +618,93 @@ func TestPolicyFailureModeValidation(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "failure_mode") {
 			t.Fatalf("expected failure_mode error for %+v, got %v", bad, err)
 		}
+	}
+}
+
+func TestPoolCircuitBreakerAndRetryValidation(t *testing.T) {
+	strPtr := func(s string) *string { return &s }
+	intPtr := func(i int) *int { return &i }
+	floatPtr := func(f float64) *float64 { return &f }
+	int64Ptr := func(i int64) *int64 { return &i }
+	boolPtr := func(b bool) *bool { return &b }
+
+	// Valid pool with custom breaker + retry succeeds.
+	validPool := config.PoolConfig{
+		Name:      "p1",
+		Instances: []config.InstanceConfig{{URL: "http://127.0.0.1:9001"}},
+		CircuitBreaker: &config.CircuitBreakerConfig{
+			Enabled:             boolPtr(true),
+			Window:              strPtr("5s"),
+			MinRequests:         intPtr(10),
+			FailureRatio:        floatPtr(0.5),
+			OpenTimeout:         strPtr("2s"),
+			MaxOpenTimeout:      strPtr("10s"),
+			HalfOpenMaxRequests: intPtr(2),
+			HalfOpenSuccesses:   intPtr(3),
+			FailureStatuses:     []int{500, 502, 503},
+		},
+		Retry: &config.RetryConfig{
+			Enabled:            boolPtr(true),
+			MaxAttempts:        intPtr(3),
+			BackoffBase:        strPtr("10ms"),
+			BackoffMax:         strPtr("100ms"),
+			BudgetRatio:        floatPtr(0.2),
+			BudgetMinPerSecond: intPtr(2),
+			Methods:            []string{"GET", "HEAD", "OPTIONS", "PUT", "DELETE"},
+			Statuses:           []int{502, 503},
+			MaxRetryBodyBytes:  int64Ptr(4096),
+		},
+	}
+	if err := config.Validate(config.RoutesConfig{Pools: []config.PoolConfig{validPool}}); err != nil {
+		t.Fatalf("valid resilience pool failed validation: %v", err)
+	}
+
+	// POST and PATCH must be rejected with an explanation.
+	for _, m := range []string{"POST", "PATCH"} {
+		bad := validPool
+		bad.Retry = &config.RetryConfig{Methods: []string{m}}
+		err := config.Validate(config.RoutesConfig{Pools: []config.PoolConfig{bad}})
+		if err == nil || !strings.Contains(err.Error(), m) || !strings.Contains(err.Error(), "duplicate") {
+			t.Fatalf("method %s expected explanatory rejection, got %v", m, err)
+		}
+	}
+
+	// Pool > 64 instances rejected (uint64 exclusion bitmask limit).
+	manyInst := make([]config.InstanceConfig, 65)
+	for i := range manyInst {
+		manyInst[i] = config.InstanceConfig{URL: fmt.Sprintf("http://127.0.0.1:%d", 9000+i)}
+	}
+	errTooMany := config.Validate(config.RoutesConfig{
+		Pools: []config.PoolConfig{{Name: "big", Instances: manyInst}},
+	})
+	if errTooMany == nil || !strings.Contains(errTooMany.Error(), "64") {
+		t.Fatalf("expected 64-instance cap error, got %v", errTooMany)
+	}
+
+	// Numeric bounds check.
+	badCases := []struct {
+		name string
+		cb   *config.CircuitBreakerConfig
+		rt   *config.RetryConfig
+	}{
+		{"cb_min_req_0", &config.CircuitBreakerConfig{MinRequests: intPtr(0)}, nil},
+		{"cb_ratio_gt_1", &config.CircuitBreakerConfig{FailureRatio: floatPtr(1.5)}, nil},
+		{"cb_open_gt_max", &config.CircuitBreakerConfig{OpenTimeout: strPtr("20s"), MaxOpenTimeout: strPtr("5s")}, nil},
+		{"cb_bad_status", &config.CircuitBreakerConfig{FailureStatuses: []int{999}}, nil},
+		{"retry_max_attempts_5", nil, &config.RetryConfig{MaxAttempts: intPtr(5)}},
+		{"retry_backoff_inverted", nil, &config.RetryConfig{BackoffBase: strPtr("50ms"), BackoffMax: strPtr("10ms")}},
+		{"retry_budget_gt_1", nil, &config.RetryConfig{BudgetRatio: floatPtr(1.2)}},
+		{"retry_lowercase_method", nil, &config.RetryConfig{Methods: []string{"get"}}},
+		{"retry_body_gt_1mib", nil, &config.RetryConfig{MaxRetryBodyBytes: int64Ptr((1 << 20) + 1)}},
+	}
+	for _, tc := range badCases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := validPool
+			p.CircuitBreaker = tc.cb
+			p.Retry = tc.rt
+			if err := config.Validate(config.RoutesConfig{Pools: []config.PoolConfig{p}}); err == nil {
+				t.Fatalf("expected error for %s, got nil", tc.name)
+			}
+		})
 	}
 }

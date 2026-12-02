@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"sync/atomic"
 
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/breaker"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/config"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/middleware"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit"
@@ -104,19 +105,42 @@ func BuildSnapshotWithBackend(
 		if err != nil {
 			return nil, fmt.Errorf("resolve health_check for pool %q: %w", pc.Name, err)
 		}
+		brCfg, err := config.ResolveCircuitBreaker(pc.CircuitBreaker)
+		if err != nil {
+			return nil, fmt.Errorf("resolve circuit_breaker for pool %q: %w", pc.Name, err)
+		}
+		if logger != nil {
+			poolName := pc.Name
+			brCfg.OnStateChange = func(from, to breaker.State, reason string) {
+				logger.Warn(
+					"circuit breaker state changed",
+					slog.String("pool", poolName),
+					slog.String("from", from.String()),
+					slog.String("to", to.String()),
+					slog.String("reason", reason),
+				)
+			}
+		}
+		retryCfg, err := config.ResolveRetry(pc.Retry)
+		if err != nil {
+			return nil, fmt.Errorf("resolve retry for pool %q: %w", pc.Name, err)
+		}
 
 		rawURLs := make([]string, len(pc.Instances))
 		for i, inst := range pc.Instances {
 			rawURLs[i] = inst.URL
 		}
-		p, err := upstream.NewPool(pc.Name, rawURLs, hc)
+		p, err := upstream.NewPoolWithResilience(pc.Name, rawURLs, hc, brCfg, retryCfg)
 		if err != nil {
 			return nil, fmt.Errorf("build pool %q: %w", pc.Name, err)
 		}
 
-		if prev != nil && hc.Enabled {
+		if prev != nil {
 			if prevPool, ok := prev.Pools[pc.Name]; ok {
-				carryOverHealth(p, prevPool)
+				if hc.Enabled {
+					carryOverHealth(p, prevPool)
+				}
+				carryOverBreakers(p, prevPool)
 			}
 		}
 
@@ -165,6 +189,25 @@ func carryOverHealth(dst, prev *upstream.Pool) {
 		if inst != nil && inst.URL != nil {
 			if healthy, exists := prevHealth[upstream.CanonicalURLKey(inst.URL)]; exists {
 				inst.SetHealthy(healthy)
+			}
+		}
+	}
+}
+
+func carryOverBreakers(dst, prev *upstream.Pool) {
+	if dst == nil || prev == nil || !dst.BreakerCfg.Equal(prev.BreakerCfg) {
+		return
+	}
+	prevBreakers := make(map[string]*breaker.Breaker, len(prev.Instances))
+	for _, inst := range prev.Instances {
+		if inst != nil && inst.URL != nil && inst.Breaker != nil {
+			prevBreakers[upstream.CanonicalURLKey(inst.URL)] = inst.Breaker
+		}
+	}
+	for _, inst := range dst.Instances {
+		if inst != nil && inst.URL != nil {
+			if br, exists := prevBreakers[upstream.CanonicalURLKey(inst.URL)]; exists {
+				inst.Breaker = br
 			}
 		}
 	}

@@ -1,8 +1,8 @@
 # Architecture
 
-This document describes the architecture of the High-Throughput Distributed Rate Limiter & API Gateway as of **Module 11**. Gateway replicas select between local in-process limiters (`GATEWAY_LIMITER_BACKEND=local`) and distributed Redis + Lua limiters wrapped in outage `Guard` + `Detector` components (`GATEWAY_LIMITER_BACKEND=redis`) supporting `fail_closed`, `fail_open`, `bounded_local`, and Stage B `lease`; circuit breakers, load shedding, and Prometheus metrics remain **planned**.
+This document describes the architecture of the High-Throughput Distributed Rate Limiter & API Gateway as of **Module 12**. Gateway replicas enforce local or Redis-backed distributed rate limiting with explicit failure-handling modes (`fail_closed`, `fail_open`, `bounded_local`, Stage B `lease`), round-robin active-checked pools, per-instance circuit breakers, and budgeted opt-in retries; concurrency caps/load shedding, per-route/per-try timeouts, and Prometheus metrics remain **planned**.
 
-## Implemented Request Lifecycle (Module 07)
+## Implemented Request Lifecycle (Module 12)
 
 ```text
 Client
@@ -39,8 +39,10 @@ Client
                                                               │
                                                               ▼
                                                           [Balancer / Proxy]
-                                                            │  Balancer.Pick() -> healthy instance (503 if none)
-                                                            └─ ReverseProxy.Rewrite -> upstream backend
+                                                            │  Pool.PickWithExclude() -> active health + Breaker.Allow()
+                                                            ├─ all unhealthy  -> 503 {"error":"no_healthy_upstream"}
+                                                            ├─ circuits open  -> 503 {"error":"circuit_open"} + Retry-After
+                                                            └─ permitted      -> [RetryTransport] -> [BreakerTransport] -> [Transport] -> upstream
 ```
 
 ## Key Design Decisions (Module 07)
@@ -87,6 +89,9 @@ flowchart TD
 - **No metrics exporter beyond `Detector.Stats()`:** In-memory atomic counters are ready for Module 14 Prometheus exposition.
 - **No local-to-Redis counter reconciliation:** After `Degraded -> Healthy` recovery under `bounded_local`, local outage counts are not merged into Redis, causing up to one window of mixed accounting.
 - **`fail_open` overshoot is unbounded by definition:** Intended only for endpoints prioritizing availability over strict quotas.
+- **No per-route or per-try timeouts yet:** Retry attempts currently share `GATEWAY_REQUEST_TIMEOUT` rather than per-try budgets (Module 13).
+- **64-instance per-pool cap:** `Balancer.PickWithExclude` uses a `uint64` exclusion mask, bounding configured instances per pool to 64.
+- **Approximate breaker & budget windows:** Both `breaker` and `RetryBudget` use 10-slot rolling windows (`window/10` and `1s` granularity) rather than exact event rings, and HTTP `500` responses are not treated as breaker failures by default unless added to `failure_statuses`.
 - **Closed-loop load generator & early dev Compose stack:** `quotacheck` uses closed-loop workers and [docker-compose.yml](file:///d:/PROJECTS/High-Throughput%20Distributed%20Rate%20Limiter%20&%20API%20Gateway/deployments/compose/docker-compose.yml) awaits Module 18 production hardening.
 
 ## Component Inventory
@@ -98,10 +103,11 @@ flowchart TD
 | `internal/middleware/ratelimit.go` | **Implemented (Modules 07, 11)** | `RateLimit-*` source rules, `401`/`429`/`503` (`Retry-After: 1`), zero-write `context.Canceled`. |
 | `cmd/hashkey` | **Implemented (Module 07)** | Reads API key from stdin and prints 64-char SHA-256 hex digest. |
 | `internal/quotacheck`, `cmd/quotacheck` | **Implemented (Modules 10–11)** | Closed-loop multi-replica load generator, global & fallback/lease upper bounds, `StatusCounts`. |
-| `internal/config`, `router`, `app` | **Implemented (Modules 01–11)** | Failure-mode & sizing env validation, detector seeding, backend switch, `instance` logging. |
+| `internal/config`, `router`, `app` | **Implemented (Modules 01–12)** | Schema validation, breaker & limiter carry-over on reload, backend switch, `instance` logging. |
 | `internal/ratelimit/{tokenbucket,slidingwindow}` | **Implemented (Modules 05–06)** | Sharded local token-bucket and sliding-window-log limiters (also reused by `bounded_local`). |
-| `internal/upstream`, `proxy`, `server` | **Implemented (Modules 02–04)** | Round-robin balancing, active health checks, reverse proxy, graceful shutdown. |
+| `internal/breaker` | **Implemented (Module 12)** | Lock-free Closed/Open/HalfOpen circuit breaker, 10-bucket atomic ratio window, epoch-guarded `Permit`. |
+| `internal/upstream`, `proxy`, `server` | **Implemented (Modules 02–04, 12)** | Active health checks, bitmask-excluding RR, `RetryTransport` + `BreakerTransport`, graceful shutdown. |
 | Redis Store (`internal/ratelimit/redisstore`, `internal/testutil/redistest`) | **Implemented (Modules 08–11)** | Bounded `go-redis/v9` pool, Cluster keys, lossless TTLs, errors, Lua limiters + `LeaseAcquirer`. |
 | Fallback & Leasing (`internal/ratelimit/fallback`) | **Implemented (Module 11)** | Lock-free `Detector`, `Guard`, local fallback sizing, bounded Stage B `LeaseLimiter`. |
 | Fault Injection & Multi-Process Suite (`faultproxy`, `test/integration`) | **Implemented (Modules 10–11)** | TCP `Blackhole`/`Refuse`/`Latency` proxy and multi-process quota/failure verification. |
-| Circuit Breaker, Load Shedding, Metrics | **Planned (Modules 12–15)** | Passive failure isolation, bounded concurrency, Prometheus + Grafana. |
+| Load Shedding, Metrics, Dashboards | **Planned (Modules 13–15)** | Bounded concurrency, per-route/per-try timeouts, Prometheus + Grafana. |
