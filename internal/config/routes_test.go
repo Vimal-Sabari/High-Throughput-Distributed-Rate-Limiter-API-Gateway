@@ -266,6 +266,132 @@ func TestValidateRoutesConfig(t *testing.T) {
 	}
 }
 
+func TestPoliciesAndAPIKeysValidation(t *testing.T) {
+	validHashA := strings.Repeat("a", 64)
+	validHashB := strings.Repeat("b", 64)
+	validPool := config.PoolConfig{
+		Name:      "users",
+		Instances: []config.InstanceConfig{{URL: "http://localhost:9001"}},
+	}
+
+	t.Run("valid policies api keys and routes", func(t *testing.T) {
+		cfg := config.RoutesConfig{
+			Pools: []config.PoolConfig{validPool},
+			Policies: []config.PolicyConfig{
+				{ID: "free", Algorithm: "token_bucket", Limit: 100, Per: "1m", Burst: 20},
+				{ID: "pro", Algorithm: "sliding_window", Limit: 1000, Window: "1m"},
+			},
+			APIKeys: []config.APIKeyConfig{
+				{KeySHA256: validHashA, Policy: "pro", Label: "acme-prod"},
+			},
+			Routes: []config.RouteConfig{
+				{ID: "r-limited", PathPrefix: "/users", Pool: "users", Policy: "free"},
+				{ID: "r-open", PathPrefix: "/open", Pool: "users"},
+			},
+		}
+		if err := config.Validate(cfg); err != nil {
+			t.Fatalf("Validate unexpected error: %v", err)
+		}
+	})
+
+	badCases := []struct {
+		name          string
+		cfg           config.RoutesConfig
+		wantSubstrs   []string
+		forbidSubstrs []string
+	}{
+		{
+			name: "duplicate policy id and unsupported algorithm",
+			cfg: config.RoutesConfig{
+				Pools: []config.PoolConfig{validPool},
+				Policies: []config.PolicyConfig{
+					{ID: "p1", Algorithm: "token_bucket", Limit: 10, Per: "1s", Burst: 1},
+					{ID: "p1", Algorithm: "leaky_bucket", Limit: 10},
+				},
+			},
+			wantSubstrs: []string{"p1", "duplicate", "leaky_bucket"},
+		},
+		{
+			name: "token_bucket missing or invalid fields",
+			cfg: config.RoutesConfig{
+				Pools: []config.PoolConfig{validPool},
+				Policies: []config.PolicyConfig{
+					{ID: "tb-bad", Algorithm: "token_bucket", Limit: 0, Per: "-1s", Burst: 0},
+				},
+			},
+			wantSubstrs: []string{"tb-bad", "limit", "per", "burst"},
+		},
+		{
+			name: "sliding_window missing or invalid fields",
+			cfg: config.RoutesConfig{
+				Pools: []config.PoolConfig{validPool},
+				Policies: []config.PolicyConfig{
+					{ID: "sw-bad", Algorithm: "sliding_window", Limit: 0, Window: "0s"},
+				},
+			},
+			wantSubstrs: []string{"sw-bad", "limit", "window"},
+		},
+		{
+			name: "api key bad hash unknown policy and duplicate label without leaking hash",
+			cfg: config.RoutesConfig{
+				Pools: []config.PoolConfig{validPool},
+				Policies: []config.PolicyConfig{
+					{ID: "free", Algorithm: "token_bucket", Limit: 10, Per: "1s", Burst: 5},
+				},
+				APIKeys: []config.APIKeyConfig{
+					{KeySHA256: validHashA, Policy: "free", Label: "client-1"},
+					{KeySHA256: strings.ToUpper(validHashA), Policy: "missing-pol", Label: "client-1"},
+					{KeySHA256: "short-or-bad-hex", Policy: "free", Label: ""},
+					{KeySHA256: strings.Repeat("z", 64), Policy: "free", Label: "bad-hex"},
+				},
+			},
+			wantSubstrs:   []string{"client-1", "duplicate", "missing-pol", "bad-hex", "valid hex", "label must not be empty"},
+			forbidSubstrs: []string{validHashA, strings.ToUpper(validHashA)},
+		},
+		{
+			name: "route references unknown policy",
+			cfg: config.RoutesConfig{
+				Pools: []config.PoolConfig{validPool},
+				Routes: []config.RouteConfig{
+					{ID: "r1", PathPrefix: "/users", Pool: "users", Policy: "unknown-pol"},
+				},
+			},
+			wantSubstrs: []string{"r1", "unknown-pol"},
+		},
+		{
+			name: "unknown field in policy rejected by decoder",
+			cfg: config.RoutesConfig{
+				Pools: []config.PoolConfig{validPool},
+				Policies: []config.PolicyConfig{
+					{ID: "p1", Algorithm: "token_bucket", Limit: 10, Per: "1s", Burst: 1, Window: "1m"},
+				},
+			},
+			wantSubstrs: []string{"p1", "window"},
+		},
+	}
+
+	_ = validHashB
+	for _, tc := range badCases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := config.Validate(tc.cfg)
+			if err == nil {
+				t.Fatal("Validate() expected error, got nil")
+			}
+			msg := err.Error()
+			for _, sub := range tc.wantSubstrs {
+				if !strings.Contains(msg, sub) {
+					t.Errorf("error %q missing %q", msg, sub)
+				}
+			}
+			for _, forbid := range tc.forbidSubstrs {
+				if strings.Contains(msg, forbid) {
+					t.Errorf("error %q leaked forbidden hash %q", msg, forbid)
+				}
+			}
+		})
+	}
+}
+
 func TestHealthCheckDecodeAndValidation(t *testing.T) {
 	t.Run("omitted health_check uses defaults and enabled=true", func(t *testing.T) {
 		res, err := config.ResolveHealthCheck(nil)

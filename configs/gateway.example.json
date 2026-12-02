@@ -23,17 +23,41 @@
       ]
     }
   ],
+  "policies": [
+    {
+      "id": "free",
+      "algorithm": "token_bucket",
+      "limit": 100,
+      "per": "1m",
+      "burst": 20
+    },
+    {
+      "id": "pro",
+      "algorithm": "sliding_window",
+      "limit": 1000,
+      "window": "1m"
+    }
+  ],
+  "api_keys": [
+    {
+      "key_sha256": "e0744bf7c2c13640a99924124cc8e110f5e246a64c5a37360d4bc1c811bc12be",
+      "policy": "pro",
+      "label": "acme-prod"
+    }
+  ],
   "routes": [
     {
       "id": "users-api-host",
       "host": "api.example.com",
       "path_prefix": "/users",
-      "pool": "users"
+      "pool": "users",
+      "policy": "free"
     },
     {
       "id": "users-default",
       "path_prefix": "/users",
-      "pool": "users"
+      "pool": "users",
+      "policy": "free"
     },
     {
       "id": "orders-default",

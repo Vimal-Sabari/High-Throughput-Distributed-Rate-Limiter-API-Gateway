@@ -70,22 +70,24 @@ func (m *Matcher) Match(rawHost, rawPath string) (Match, bool) {
 	if host != "" {
 		if r, ok := matchSlice(m.byHost[host], cleanedPath); ok {
 			return Match{
-				RouteID:     r.ID,
-				Host:        r.Host,
-				PathPrefix:  r.PathPrefix,
-				Pool:        r.Pool,
-				CleanedPath: cleanedPath,
+				RouteID:       r.ID,
+				Host:          r.Host,
+				PathPrefix:    r.PathPrefix,
+				Pool:          r.Pool,
+				DefaultPolicy: r.DefaultPolicy,
+				CleanedPath:   cleanedPath,
 			}, true
 		}
 	}
 
 	if r, ok := matchSlice(m.hostless, cleanedPath); ok {
 		return Match{
-			RouteID:     r.ID,
-			Host:        r.Host,
-			PathPrefix:  r.PathPrefix,
-			Pool:        r.Pool,
-			CleanedPath: cleanedPath,
+			RouteID:       r.ID,
+			Host:          r.Host,
+			PathPrefix:    r.PathPrefix,
+			Pool:          r.Pool,
+			DefaultPolicy: r.DefaultPolicy,
+			CleanedPath:   cleanedPath,
 		}, true
 	}
 

@@ -2,11 +2,11 @@
 
 A Go-based distributed API gateway and rate limiter designed to enforce consistent per-client traffic policies across multiple gateway replicas backed by Redis, with explicit failure-handling semantics, circuit breaking, load shedding, and observability.
 
-> **Current status (Module 04):** Lock-free round-robin load balancing across healthy instances and bounded, hysteresis-based active HTTP health checking with health-state carryover on `SIGHUP` reloads. Circuit breakers, retries, passive failure detection, rate limiting, Redis, and metrics remain planned.
+> **Current status (Module 07):** In-process rate-limit middleware (`token_bucket` and `sliding_window`), per-route and per-API-key policy resolution, `cmd/hashkey`, trusted-proxy-aware client IP extraction, `429` + IETF `RateLimit-*` headers, and policy-preserving `SIGHUP` reloads. Distributed Redis + Lua enforcement, failure policies, metrics, circuit breakers, and load shedding remain planned.
 
 ## Prerequisites
 
-- Go 1.25+ (minimum directive 1.22; standard library only in Modules 01–04)
+- Go 1.25+ (minimum directive 1.22; standard library only in Modules 01–07)
 - `make` (optional, for convenience targets)
 
 ## Quick Start
@@ -15,36 +15,25 @@ A Go-based distributed API gateway and rate limiter designed to enforce consiste
 
 ```sh
 make build
-# builds bin/gateway and bin/mockbackend
+# builds bin/gateway, bin/mockbackend, and bin/hashkey
 ```
 
-### Run Three Mock Backends + Gateway
+### Generate an API Key Hash (`cmd/hashkey`)
 
-Start three mock backends in separate terminals:
+Never place raw API keys in config files or command-line arguments. Pipe the key via stdin to `cmd/hashkey`:
+
+```sh
+printf 'my-secret-key' | go run ./cmd/hashkey
+```
+
+Place the resulting 64-character hex digest into `api_keys[].key_sha256` in your routes config file.
+
+### Run Mock Backends + Gateway
 
 ```sh
 go run ./cmd/mockbackend -addr :9001
 go run ./cmd/mockbackend -addr :9002
-go run ./cmd/mockbackend -addr :9003
-```
-
-Start the gateway using [configs/gateway.example.json](configs/gateway.example.json):
-
-```sh
 GATEWAY_ROUTES_FILE=configs/gateway.example.json go run ./cmd/gateway
-```
-
-Test round-robin load balancing and active health checks:
-
-```sh
-# Requests spread across :9001, :9002, :9003
-for i in $(seq 1 6); do curl -s http://localhost:8080/users/echo | grep -o '"addr":"[^"]*"'; done
-
-# Mark :9002 unhealthy; after interval * unhealthy_threshold + timeout it leaves rotation
-curl -X POST "http://localhost:9002/admin/health?status=down"
-
-# Bring :9002 back; after interval * healthy_threshold it rejoins rotation
-curl -X POST "http://localhost:9002/admin/health?status=up"
 ```
 
 ### Test & Verify
@@ -56,9 +45,9 @@ make vet    # go vet ./...
 make fmt    # fails if any Go file needs gofmt
 ```
 
-## Routes File Schema
+## Routes & Policy File Schema
 
-The routes file is decoded strictly (`DisallowUnknownFields`, no trailing JSON/data) and validated as a whole before startup or reload swap:
+See [configs/gateway.example.json](configs/gateway.example.json) for a full example:
 
 ```json
 {
@@ -67,8 +56,7 @@ The routes file is decoded strictly (`DisallowUnknownFields`, no trailing JSON/d
       "name": "users",
       "instances": [
         { "url": "http://localhost:9001" },
-        { "url": "http://localhost:9002" },
-        { "url": "http://localhost:9003" }
+        { "url": "http://localhost:9002" }
       ],
       "health_check": {
         "enabled": true,
@@ -78,53 +66,37 @@ The routes file is decoded strictly (`DisallowUnknownFields`, no trailing JSON/d
         "unhealthy_threshold": 3,
         "healthy_threshold": 2
       }
-    },
+    }
+  ],
+  "policies": [
+    { "id": "free", "algorithm": "token_bucket", "limit": 100, "per": "1m", "burst": 20 },
+    { "id": "pro",  "algorithm": "sliding_window", "limit": 1000, "window": "1m" }
+  ],
+  "api_keys": [
     {
-      "name": "orders",
-      "instances": [
-        { "url": "http://localhost:9002" }
-      ]
+      "key_sha256": "e0744bf7c2c13640a99924124cc8e110f5e246a64c5a37360d4bc1c811bc12be",
+      "policy": "pro",
+      "label": "acme-prod"
     }
   ],
   "routes": [
-    {
-      "id": "users-api-host",
-      "host": "api.example.com",
-      "path_prefix": "/users",
-      "pool": "users"
-    },
-    {
-      "id": "users-default",
-      "path_prefix": "/users",
-      "pool": "users"
-    },
-    {
-      "id": "orders-default",
-      "path_prefix": "/orders",
-      "pool": "orders"
-    }
+    { "id": "users-default", "path_prefix": "/users", "pool": "users", "policy": "free" },
+    { "id": "orders-open",   "path_prefix": "/orders", "pool": "users" }
   ]
 }
 ```
 
-### Health Check Defaults & Rules
-
-| Field | Default | Validation Rule |
-| --- | --- | --- |
-| `enabled` | `true` | Boolean; `false` disables probes and keeps all instances healthy. |
-| `path` | `"/healthz"` | Must start with `"/"`. |
-| `interval` | `"5s"` | Go duration `> 0`. |
-| `timeout` | `"2s"` | Go duration `> 0` and strictly `< interval`. |
-| `unhealthy_threshold` | `3` | Integer `>= 1`. |
-| `healthy_threshold` | `2` | Integer `>= 1`. |
+- **`policies`**: Unique `id`; `algorithm` in `{"token_bucket", "sliding_window"}`. `token_bucket` requires `limit > 0`, `per > 0`, `burst >= 1`; `sliding_window` requires `limit >= 1`, `window > 0`.
+- **`api_keys`**: `key_sha256` (64-char hex, unique), existing `policy`, non-empty unique `label`. Unknown/empty/oversized `X-API-Key` requests fail with `401` and never fall back to IP limiting.
+- **`routes[].policy`** *(optional)*: Default policy for anonymous/IP clients on that route; routes without `policy` are not rate limited for anonymous requests.
 
 ## Environment Configuration
 
-All process-level settings are configured via environment variables with the `GATEWAY_` prefix. Invalid values are validated eagerly at startup and all errors are aggregated via `errors.Join`.
-
 | Environment Variable | Default | Validation / Allowed Values | Description |
 | --- | --- | --- | --- |
-| `GATEWAY_ROUTES_FILE` | *(required)* | Non-empty file path | Path to the JSON pools and routes config file. |
+| `GATEWAY_ROUTES_FILE` | *(required)* | Non-empty file path | Path to the JSON pools, policies, keys, and routes file. |
+| `GATEWAY_TRUSTED_PROXIES` | *(empty)* | Comma-separated IPv4/IPv6 CIDRs | Trusted proxy CIDRs allowed to supply `X-Forwarded-For` (rightmost-untrusted). Empty ignores `X-Forwarded-For`. |
+| `GATEWAY_LIMITER_MAX_KEYS` | `100000` | Integer `> 0` | Max tracked keys per policy limiter instance. |
 | `GATEWAY_LISTEN_ADDR` | `:8080` | `host:port` (numeric port `0`–`65535`) | HTTP server bind address. |
 | `GATEWAY_SHUTDOWN_TIMEOUT` | `15s` | Go duration `> 0` | Graceful drain deadline before forcing `Close()`. |
 | `GATEWAY_READ_HEADER_TIMEOUT` | `5s` | Go duration `> 0` | Max time to read client request headers. |
@@ -141,26 +113,10 @@ All process-level settings are configured via environment variables with the `GA
 | `GATEWAY_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` | Minimum structured log level. |
 | `GATEWAY_LOG_FORMAT` | `json` | `json`, `text` | Structured log output format (`log/slog`). |
 
-## Project Layout (Module 04)
+## Documentation
 
-```text
-.
-├── cmd/
-│   ├── gateway/         Thin CLI entrypoint, OS signal/SIGHUP wiring, smoke & startup tests
-│   └── mockbackend/     Controllable HTTP backend (/echo, /status, /slow, /stream, /healthz, POST /admin/health)
-├── configs/
-│   └── gateway.example.json
-├── internal/
-│   ├── app/             Composition root, snapshot reload, checker lifecycle
-│   ├── config/          Env config + strict JSON routes loader and Validator
-│   ├── logging/         Structured slog logger factory
-│   ├── middleware/      Recover, RequestID, and AccessLog middleware
-│   ├── proxy/           ReverseProxy (Rewrite from selected instance), shared Transport, 502/503/504 JSON
-│   ├── router/          Path cleaning, deterministic matcher, atomic.Pointer[Snapshot], context
-│   ├── server/          http.Server, /healthz mux, graceful shutdown
-│   └── upstream/        Instance health state, lock-free round-robin Balancer, active Checker
-├── docs/PROGRESS.md     Module-by-module implementation tracker
-├── ARCHITECTURE.md      System architecture and design rationale
-├── DEVELOPMENT.md       Contributor workflow & coding standards
-└── Makefile             Build, test, race, vet, fmt, run, run-backend, tidy targets
-```
+- [docs/API.md](docs/API.md): Gateway endpoints, `RateLimit-*` headers, and error codes (`401`, `404`, `429`, `502`, `503`, `504`).
+- [docs/ALGORITHMS.md](docs/ALGORITHMS.md): Token bucket vs. sliding window log math, memory measurements, and benchmarks.
+- [ARCHITECTURE.md](ARCHITECTURE.md): Request lifecycle, security choices, and limitations.
+- [DEVELOPMENT.md](DEVELOPMENT.md): Contributor workflow and coding standards.
+- [docs/PROGRESS.md](docs/PROGRESS.md): Module-by-module implementation tracker.

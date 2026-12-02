@@ -5,14 +5,19 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/clientip"
 )
 
 const (
 	envListenAddr                  = "GATEWAY_LISTEN_ADDR"
 	envRoutesFile                  = "GATEWAY_ROUTES_FILE"
+	envTrustedProxies              = "GATEWAY_TRUSTED_PROXIES"
+	envLimiterMaxKeys              = "GATEWAY_LIMITER_MAX_KEYS"
 	envShutdownTimeout             = "GATEWAY_SHUTDOWN_TIMEOUT"
 	envReadHeaderTimeout           = "GATEWAY_READ_HEADER_TIMEOUT"
 	envReadTimeout                 = "GATEWAY_READ_TIMEOUT"
@@ -29,6 +34,7 @@ const (
 	envUpstreamMaxIdleConnsPerHost = "GATEWAY_UPSTREAM_MAX_IDLE_CONNS_PER_HOST"
 
 	defaultListenAddr                  = ":8080"
+	defaultLimiterMaxKeys              = 100_000
 	defaultShutdownTimeout             = 15 * time.Second
 	defaultReadHeaderTimeout           = 5 * time.Second
 	defaultReadTimeout                 = 30 * time.Second
@@ -74,10 +80,12 @@ type LogConfig struct {
 
 // Config holds the complete validated configuration for the gateway.
 type Config struct {
-	RoutesFile string
-	Server     ServerConfig
-	Proxy      ProxyConfig
-	Log        LogConfig
+	RoutesFile     string
+	TrustedProxies []netip.Prefix
+	LimiterMaxKeys int
+	Server         ServerConfig
+	Proxy          ProxyConfig
+	Log            LogConfig
 }
 
 // Load reads configuration using getenv, applies defaults, and validates every field.
@@ -88,6 +96,7 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 
 	cfg := Config{
+		LimiterMaxKeys: defaultLimiterMaxKeys,
 		Server: ServerConfig{
 			ListenAddr:        defaultListenAddr,
 			ShutdownTimeout:   defaultShutdownTimeout,
@@ -124,6 +133,17 @@ func Load(getenv func(string) string) (Config, error) {
 	if strings.TrimSpace(cfg.RoutesFile) == "" {
 		errs = append(errs, fmt.Errorf("%s=%q: routes file path is required", envRoutesFile, cfg.RoutesFile))
 	}
+
+	if v := getenv(envTrustedProxies); v != "" {
+		cidrs, err := clientip.ParseTrustedCIDRs(v)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s=%q: %w", envTrustedProxies, v, err))
+		} else {
+			cfg.TrustedProxies = cidrs
+		}
+	}
+
+	loadPositiveInt(getenv, envLimiterMaxKeys, &cfg.LimiterMaxKeys, &errs)
 
 	loadDuration(getenv, envShutdownTimeout, &cfg.Server.ShutdownTimeout, &errs)
 	loadDuration(getenv, envReadHeaderTimeout, &cfg.Server.ReadHeaderTimeout, &errs)

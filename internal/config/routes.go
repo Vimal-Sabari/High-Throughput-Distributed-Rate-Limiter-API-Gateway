@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,18 +37,39 @@ type PoolConfig struct {
 	HealthCheck *HealthCheckConfig `json:"health_check,omitempty"`
 }
 
+// PolicyConfig describes a named rate-limiting policy in the routes file.
+type PolicyConfig struct {
+	ID        string `json:"id"`
+	Algorithm string `json:"algorithm"`
+	Limit     int    `json:"limit"`
+	Per       string `json:"per,omitempty"`
+	Burst     int    `json:"burst,omitempty"`
+	Window    string `json:"window,omitempty"`
+}
+
+// APIKeyConfig binds a SHA-256 hashed API key to a rate-limit policy and log label.
+// Raw API keys are never stored in configuration.
+type APIKeyConfig struct {
+	KeySHA256 string `json:"key_sha256"`
+	Policy    string `json:"policy"`
+	Label     string `json:"label"`
+}
+
 // RouteConfig describes a single host/path-prefix routing rule targeting a pool.
 type RouteConfig struct {
 	ID         string `json:"id"`
 	Host       string `json:"host,omitempty"`
 	PathPrefix string `json:"path_prefix"`
 	Pool       string `json:"pool"`
+	Policy     string `json:"policy,omitempty"`
 }
 
 // RoutesConfig is the top-level schema of the JSON routes configuration file.
 type RoutesConfig struct {
-	Pools  []PoolConfig  `json:"pools"`
-	Routes []RouteConfig `json:"routes"`
+	Pools    []PoolConfig   `json:"pools"`
+	Policies []PolicyConfig `json:"policies,omitempty"`
+	APIKeys  []APIKeyConfig `json:"api_keys,omitempty"`
+	Routes   []RouteConfig  `json:"routes"`
 }
 
 // LoadRoutesFile reads and decodes a JSON routes file without validating semantic rules.
@@ -207,6 +229,57 @@ func Validate(cfg RoutesConfig) error {
 		}
 	}
 
+	policyIDs := make(map[string]struct{}, len(cfg.Policies))
+	for i, pol := range cfg.Policies {
+		polLabel := pol.ID
+		if strings.TrimSpace(pol.ID) == "" {
+			polLabel = fmt.Sprintf("policies[%d]", i)
+			errs = append(errs, fmt.Errorf("%s: policy id must not be empty", polLabel))
+		} else {
+			if _, exists := policyIDs[pol.ID]; exists {
+				errs = append(errs, fmt.Errorf("policy %q: duplicate policy id", pol.ID))
+			}
+			policyIDs[pol.ID] = struct{}{}
+		}
+		validatePolicyConfig(polLabel, pol, &errs)
+	}
+
+	seenKeyHashes := make(map[[32]byte]string, len(cfg.APIKeys))
+	seenKeyLabels := make(map[string]struct{}, len(cfg.APIKeys))
+	for i, ak := range cfg.APIKeys {
+		label := ak.Label
+		if strings.TrimSpace(ak.Label) == "" {
+			label = fmt.Sprintf("api_keys[%d]", i)
+			errs = append(errs, fmt.Errorf("%s: label must not be empty", label))
+		} else {
+			if _, exists := seenKeyLabels[ak.Label]; exists {
+				errs = append(errs, fmt.Errorf("api_key %q: duplicate label", ak.Label))
+			}
+			seenKeyLabels[ak.Label] = struct{}{}
+		}
+
+		// Never include key_sha256 in error messages.
+		if len(ak.KeySHA256) != 64 {
+			errs = append(errs, fmt.Errorf("api_key %q: key_sha256 must be 64 hex characters", label))
+		} else if decoded, err := hex.DecodeString(ak.KeySHA256); err != nil || len(decoded) != 32 {
+			errs = append(errs, fmt.Errorf("api_key %q: key_sha256 is not valid hex", label))
+		} else {
+			var sum [32]byte
+			copy(sum[:], decoded)
+			if otherLabel, exists := seenKeyHashes[sum]; exists {
+				errs = append(errs, fmt.Errorf("api_key %q: duplicate key_sha256 (already used by %q)", label, otherLabel))
+			} else {
+				seenKeyHashes[sum] = label
+			}
+		}
+
+		if strings.TrimSpace(ak.Policy) == "" {
+			errs = append(errs, fmt.Errorf("api_key %q: policy must not be empty", label))
+		} else if _, exists := policyIDs[ak.Policy]; !exists {
+			errs = append(errs, fmt.Errorf("api_key %q: references unknown policy %q", label, ak.Policy))
+		}
+	}
+
 	routeIDs := make(map[string]struct{}, len(cfg.Routes))
 	seenKeys := make(map[routeConflictKey]string, len(cfg.Routes))
 
@@ -242,6 +315,12 @@ func Validate(cfg RoutesConfig) error {
 			errs = append(errs, fmt.Errorf("route %q: references unknown pool %q", routeLabel, rt.Pool))
 		}
 
+		if rt.Policy != "" {
+			if _, exists := policyIDs[rt.Policy]; !exists {
+				errs = append(errs, fmt.Errorf("route %q: references unknown policy %q", routeLabel, rt.Policy))
+			}
+		}
+
 		if prefixValid && hostValid {
 			key := routeConflictKey{
 				host:       rt.Host,
@@ -262,6 +341,44 @@ func Validate(cfg RoutesConfig) error {
 		return errors.Join(errs...)
 	}
 	return nil
+}
+
+func validatePolicyConfig(label string, pol PolicyConfig, errs *[]error) {
+	switch pol.Algorithm {
+	case "token_bucket":
+		if pol.Limit <= 0 {
+			*errs = append(*errs, fmt.Errorf("policy %q: token_bucket limit (%d) must be > 0", label, pol.Limit))
+		}
+		if strings.TrimSpace(pol.Per) == "" {
+			*errs = append(*errs, fmt.Errorf("policy %q: token_bucket requires per duration", label))
+		} else if d, err := time.ParseDuration(pol.Per); err != nil {
+			*errs = append(*errs, fmt.Errorf("policy %q: per %q invalid duration: %w", label, pol.Per, err))
+		} else if d <= 0 {
+			*errs = append(*errs, fmt.Errorf("policy %q: per %q must be > 0", label, pol.Per))
+		}
+		if pol.Burst < 1 {
+			*errs = append(*errs, fmt.Errorf("policy %q: token_bucket burst (%d) must be >= 1", label, pol.Burst))
+		}
+		if pol.Window != "" {
+			*errs = append(*errs, fmt.Errorf("policy %q: token_bucket must not specify window", label))
+		}
+	case "sliding_window":
+		if pol.Limit < 1 {
+			*errs = append(*errs, fmt.Errorf("policy %q: sliding_window limit (%d) must be >= 1", label, pol.Limit))
+		}
+		if strings.TrimSpace(pol.Window) == "" {
+			*errs = append(*errs, fmt.Errorf("policy %q: sliding_window requires window duration", label))
+		} else if d, err := time.ParseDuration(pol.Window); err != nil {
+			*errs = append(*errs, fmt.Errorf("policy %q: window %q invalid duration: %w", label, pol.Window, err))
+		} else if d <= 0 {
+			*errs = append(*errs, fmt.Errorf("policy %q: window %q must be > 0", label, pol.Window))
+		}
+		if pol.Per != "" || pol.Burst != 0 {
+			*errs = append(*errs, fmt.Errorf("policy %q: sliding_window must not specify per or burst", label))
+		}
+	default:
+		*errs = append(*errs, fmt.Errorf("policy %q: unsupported algorithm %q (must be token_bucket or sliding_window)", label, pol.Algorithm))
+	}
 }
 
 func validatePathPrefix(prefix string) error {

@@ -1,4 +1,4 @@
-// Package app coordinates the gateway composition root, route reload, and application lifecycle.
+// Package app coordinates the gateway composition root, route/policy reload, and application lifecycle.
 package app
 
 import (
@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/config"
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/middleware"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/proxy"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/router"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/server"
@@ -28,8 +29,8 @@ type App struct {
 	closed      bool
 }
 
-// New loads and validates the initial routes snapshot, starts active health checkers,
-// and wires the shared transport, proxy, router, middleware, and HTTP server.
+// New loads and validates the initial routes/policies snapshot, starts active health checkers,
+// and wires the shared transport, router -> rate-limit -> proxy pipeline, and HTTP server.
 func New(cfg config.Config, logger *slog.Logger, checkerOpts ...upstream.CheckerOption) (*App, error) {
 	if logger == nil {
 		// Fall back to a no-op logger rather than using a global or panicking.
@@ -40,7 +41,7 @@ func New(cfg config.Config, logger *slog.Logger, checkerOpts ...upstream.Checker
 	if err != nil {
 		return nil, fmt.Errorf("app: load routes: %w", err)
 	}
-	initialSnap, err := router.BuildSnapshotWithOptions(routesCfg, nil, logger, checkerOpts...)
+	initialSnap, err := router.BuildSnapshotWithConfig(routesCfg, nil, logger, cfg.LimiterMaxKeys, nil, checkerOpts...)
 	if err != nil {
 		return nil, fmt.Errorf("app: validate routes: %w", err)
 	}
@@ -50,12 +51,15 @@ func New(cfg config.Config, logger *slog.Logger, checkerOpts ...upstream.Checker
 	transport := proxy.NewTransport(cfg.Proxy)
 	reverseProxy, err := proxy.New(cfg.Server.RequestTimeout, transport, logger)
 	if err != nil {
+		initialSnap.CloseAllLimiters()
 		return nil, fmt.Errorf("app: create reverse proxy: %w", err)
 	}
 
+	rateLimitedProxy := middleware.RateLimit(routePolicyLookup, cfg.TrustedProxies, logger)(reverseProxy)
+
 	initialSnap.StartCheckers()
 
-	rt := router.New(initialSnap, reverseProxy)
+	rt := router.New(initialSnap, rateLimitedProxy)
 	srv := server.New(cfg.Server, rt, transport, logger)
 
 	return &App{
@@ -68,8 +72,20 @@ func New(cfg config.Config, logger *slog.Logger, checkerOpts ...upstream.Checker
 	}, nil
 }
 
+func routePolicyLookup(ctx context.Context) (middleware.RoutePolicyContext, bool) {
+	m, ok := router.FromContext(ctx)
+	if !ok {
+		return middleware.RoutePolicyContext{}, false
+	}
+	return middleware.RoutePolicyContext{
+		RouteID:       m.RouteID,
+		DefaultPolicy: m.DefaultPolicy,
+		Registry:      m.Registry,
+	}, true
+}
+
 // Run starts the HTTP server, waits for ctx cancellation, gracefully drains traffic,
-// and stops all active health checkers before returning.
+// and stops all active health checkers and rate-limiter janitors before returning.
 func (a *App) Run(ctx context.Context) error {
 	defer a.Close()
 
@@ -91,7 +107,7 @@ func (a *App) Run(ctx context.Context) error {
 	return nil
 }
 
-// Close stops all active health-check goroutines and waits for them to exit.
+// Close stops all active health-check goroutines and rate-limiter janitors and closes idle transport connections.
 func (a *App) Close() {
 	a.reloadMu.Lock()
 	defer a.reloadMu.Unlock()
@@ -101,6 +117,7 @@ func (a *App) Close() {
 	a.closed = true
 	if snap := a.router.Snapshot(); snap != nil {
 		snap.StopCheckers()
+		snap.CloseAllLimiters()
 	}
 	if a.transport != nil {
 		a.transport.CloseIdleConnections()
@@ -108,8 +125,8 @@ func (a *App) Close() {
 }
 
 // Reload reads, decodes, validates, and compiles the routes file into a new Snapshot,
-// carrying over instance health state, starting new checkers, swapping atomically,
-// and stopping old checkers. On any error, nothing starts or stops.
+// carrying over instance health state and unchanged policy limiters, starting new checkers,
+// swapping atomically, and stopping old checkers and unused limiters. On any error, nothing starts or stops.
 func (a *App) Reload(ctx context.Context) error {
 	a.reloadMu.Lock()
 	defer a.reloadMu.Unlock()
@@ -130,7 +147,7 @@ func (a *App) Reload(ctx context.Context) error {
 	}
 
 	oldSnap := a.router.Snapshot()
-	newSnap, err := router.BuildSnapshotWithOptions(routesCfg, oldSnap, a.logger, a.checkerOpts...)
+	newSnap, err := router.BuildSnapshotWithConfig(routesCfg, oldSnap, a.logger, a.cfg.LimiterMaxKeys, nil, a.checkerOpts...)
 	if err != nil {
 		a.logger.ErrorContext(
 			ctx,
@@ -144,6 +161,7 @@ func (a *App) Reload(ctx context.Context) error {
 	newSnap.StartCheckers()
 	a.router.Swap(newSnap)
 	oldSnap.StopCheckers()
+	oldSnap.CloseUnusedLimiters(newSnap)
 
 	a.logger.InfoContext(
 		ctx,

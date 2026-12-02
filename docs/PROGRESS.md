@@ -8,7 +8,7 @@
 | 04 | Round-robin load balancing and active health checks | Completed |
 | 05 | Local token bucket rate limiter (`ratelimit`, `tokenbucket`) | Completed |
 | 06 | Local sliding window log rate limiter (`slidingwindow`) | Completed |
-| 07 | Rate-limiter interface and local algorithms | Planned |
+| 07 | Rate-limit middleware, policies, API keys, and client IP extraction | Completed |
 | 08 | Redis client, key design, TTL and eviction strategy | Planned |
 | 09 | Distributed token bucket (Redis + Lua) | Planned |
 | 10 | Distributed sliding window log (Redis + Lua) | Planned |

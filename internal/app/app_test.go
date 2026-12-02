@@ -578,3 +578,110 @@ func TestAppEndToEndLoadBalancingAndHealthChecks(t *testing.T) {
 		return runtime.NumGoroutine() <= baselineGoroutines+2
 	}, "checkers and servers leaked goroutines")
 }
+
+func TestAppReloadPolicyPreservationAndReset(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer backend.Close()
+
+	disabled := false
+	hc := &config.HealthCheckConfig{Enabled: &disabled}
+
+	routesPath := filepath.Join(t.TempDir(), "routes.json")
+	writeRoutesJSON(t, routesPath, config.RoutesConfig{
+		Pools: []config.PoolConfig{
+			{Name: "p", Instances: []config.InstanceConfig{{URL: backend.URL}}, HealthCheck: hc},
+		},
+		Policies: []config.PolicyConfig{
+			{ID: "stay", Algorithm: "token_bucket", Limit: 1, Per: "1m", Burst: 2},
+			{ID: "change", Algorithm: "token_bucket", Limit: 1, Per: "1m", Burst: 2},
+		},
+		Routes: []config.RouteConfig{
+			{ID: "r-stay", PathPrefix: "/stay", Pool: "p", Policy: "stay"},
+			{ID: "r-change", PathPrefix: "/change", Pool: "p", Policy: "change"},
+		},
+	})
+
+	var logBuf syncBuffer
+	cfg := baseAppConfig(routesPath)
+	logger, _ := logging.New(cfg.Log, &logBuf)
+	application, err := app.New(cfg, logger)
+	if err != nil {
+		t.Fatalf("app.New error: %v", err)
+	}
+	defer application.Close()
+
+	gw := httptest.NewServer(application.Router())
+	defer gw.Close()
+
+	// Exhaust Burst=2 on both /stay and /change.
+	for _, p := range []string{"/stay", "/change"} {
+		for i := 0; i < 2; i++ {
+			resp, err := gw.Client().Get(gw.URL + p)
+			if err != nil || resp.StatusCode != http.StatusOK {
+				t.Fatalf("warmup %s #%d = (%d, %v)", p, i, resp.StatusCode, err)
+			}
+			_ = resp.Body.Close()
+		}
+	}
+
+	// Reload: "stay" unchanged, "change" updates Burst=3.
+	writeRoutesJSON(t, routesPath, config.RoutesConfig{
+		Pools: []config.PoolConfig{
+			{Name: "p", Instances: []config.InstanceConfig{{URL: backend.URL}}, HealthCheck: hc},
+		},
+		Policies: []config.PolicyConfig{
+			{ID: "stay", Algorithm: "token_bucket", Limit: 1, Per: "1m", Burst: 2},
+			{ID: "change", Algorithm: "token_bucket", Limit: 1, Per: "1m", Burst: 3},
+		},
+		Routes: []config.RouteConfig{
+			{ID: "r-stay", PathPrefix: "/stay", Pool: "p", Policy: "stay"},
+			{ID: "r-change", PathPrefix: "/change", Pool: "p", Policy: "change"},
+		},
+	})
+	if err := application.Reload(context.Background()); err != nil {
+		t.Fatalf("Reload error: %v", err)
+	}
+
+	// /stay still exhausted -> 429.
+	respStay, err := gw.Client().Get(gw.URL + "/stay")
+	if err != nil {
+		t.Fatalf("Get /stay error: %v", err)
+	}
+	_ = respStay.Body.Close()
+	if respStay.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("/stay after reload status = %d, want 429 (preserved state)", respStay.StatusCode)
+	}
+
+	// /change reset with Burst=3 -> 200.
+	respChange, err := gw.Client().Get(gw.URL + "/change")
+	if err != nil {
+		t.Fatalf("Get /change error: %v", err)
+	}
+	_ = respChange.Body.Close()
+	if respChange.StatusCode != http.StatusOK {
+		t.Fatalf("/change after reload status = %d, want 200 (reset state)", respChange.StatusCode)
+	}
+
+	// Concurrent traffic during reload must be race-free.
+	var wg sync.WaitGroup
+	for g := 0; g < 16; g++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for i := 0; i < 10; i++ {
+				if id == 0 && i%3 == 0 {
+					_ = application.Reload(context.Background())
+				}
+				resp, err := gw.Client().Get(gw.URL + "/stay")
+				if err == nil {
+					_, _ = io.Copy(io.Discard, resp.Body)
+					_ = resp.Body.Close()
+				}
+			}
+		}(g)
+	}
+	wg.Wait()
+}

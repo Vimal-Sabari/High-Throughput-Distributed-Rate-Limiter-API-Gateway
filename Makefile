@@ -2,10 +2,12 @@
 
 BINARY := bin/gateway
 MOCK_BINARY := bin/mockbackend
+HASHKEY_BINARY := bin/hashkey
 
 build:
 	go build -o $(BINARY) ./cmd/gateway
 	go build -o $(MOCK_BINARY) ./cmd/mockbackend
+	go build -o $(HASHKEY_BINARY) ./cmd/hashkey
 
 test:
 	go test -count=1 ./...

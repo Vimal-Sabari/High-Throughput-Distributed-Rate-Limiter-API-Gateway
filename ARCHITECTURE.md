@@ -1,8 +1,8 @@
 # Architecture
 
-This document describes the architecture of the High-Throughput Distributed Rate Limiter & API Gateway as of **Module 04**. Lock-free round-robin load balancing, active hysteresis-based health checking, dynamic routing, atomic snapshot hot reload, base middleware, and the reverse proxy core are implemented; circuit breakers, retries, passive failure detection, rate limiting, Redis, load shedding, and metrics remain **planned**.
+This document describes the architecture of the High-Throughput Distributed Rate Limiter & API Gateway as of **Module 07**. In-process rate-limit enforcement, policy/key resolution, trusted-proxy IP extraction, dynamic routing, lock-free round-robin balancing, and active health checks are implemented; Redis + Lua distributed limiting, failure policies, circuit breakers, load shedding, and metrics remain **planned**.
 
-## Implemented Request Lifecycle (Module 04)
+## Implemented Request Lifecycle (Module 07)
 
 ```text
 Client
@@ -22,70 +22,64 @@ Client
   ▼
 [ServeMux]
   ├─ GET/HEAD /healthz ──► 200 {"status":"ok"} (local; never shadowed by "/" route)
-  └─ everything else   ──► [Router Layer]
+  └─ everything else   ──► [Router]
                               │  loads atomic.Pointer[Snapshot] once per request
                               │  normalizes host & path (path.Clean)
                               ├─ no match ──► 404 {"error":"no_route","request_id":"..."}
-                              └─ matched  ──► stores router.Match in context, sets cleaned path
+                              └─ matched  ──► attaches Match + Registry to ctx, cleans path
                                                 │
                                                 ▼
-                                            [Proxy Layer]
-                                              │  Balancer.Pick() (lock-free atomic round-robin over healthy instances)
-                                              ├─ none healthy ──► 503 {"error":"no_healthy_upstream","request_id":"..."} + Retry-After: 1
-                                              └─ selected     ──► stores Instance in context, context.WithTimeout(RequestTimeout)
-                                                                  Rewrite reads Instance -> SetURL(inst.URL), SetXForwarded
-                                                                  ErrorHandler: DeadlineExceeded->504, Canceled->debug, other->502
+                                            [RateLimit]
+                                              │  X-API-Key -> SHA-256 map lookup (401 if invalid, no IP fallback)
+                                              │  else clientip.Extract -> route default policy (skip if none)
+                                              │  ClientID.Hash() (128-bit truncated SHA-256)
+                                              ├─ error -> 503 {"error":"rate_limiter_unavailable"} (placeholder)
+                                              ├─ denied -> 429 + RateLimit-* + Retry-After + Cache-Control: no-store
+                                              └─ allowed -> sets RateLimit-* headers
+                                                              │
+                                                              ▼
+                                                          [Balancer / Proxy]
+                                                            │  Balancer.Pick() -> healthy instance (503 if none)
+                                                            └─ ReverseProxy.Rewrite -> upstream backend
 ```
 
-## Key Design Decisions (Modules 02–04)
+## Key Design Decisions (Module 07)
 
-### 1. Lock-Free Round-Robin Balancer & `503` Behavior
-- Each `upstream.Pool` owns a `Balancer` with a single `atomic.Uint64` counter (`Pick()`).
-- Starting at `(counter.Add(1) - 1) % n`, `Pick()` scans at most `n` instances and returns the first `Instance` whose `atomic.Bool` health flag is `true`. It performs **zero heap allocations** and takes **no mutex** on the request path.
-- If no instance is healthy, the proxy handler returns `503 Service Unavailable` (`{"error":"no_healthy_upstream","request_id":"..."}`) with `Retry-After: 1`.
-- **No panic mode:** We deliberately do *not* fall back to routing traffic to unhealthy instances when all instances fail health checks ("panic mode" / fail-open routing is an alternative used in some meshes to survive false-positive health-check outages, at the risk of hammering an already-overloaded backend).
+### 1. Client IP Extraction & `X-Forwarded-For` Spoofing Protection (`internal/clientip`)
+- Untrusted clients can prepend arbitrary fake IPs on the left of `X-Forwarded-For`. Trusted proxies only append the immediate peer IP on the right.
+- When `GATEWAY_TRUSTED_PROXIES` is empty (default) or `r.RemoteAddr` is outside all configured CIDRs, `X-Forwarded-For` is **ignored completely** and `r.RemoteAddr`'s IP is used.
+- When `r.RemoteAddr` is inside a trusted CIDR, `X-Forwarded-For` is scanned **right to left**, selecting the first valid IP outside trusted CIDRs. Unparseable tokens, missing headers, or all-trusted chains fall back safely to `r.RemoteAddr` rather than trusting earlier leftmost entries. IPv4-mapped IPv6 addresses (`::ffff:a.b.c.d`) are unmapped to IPv4.
 
-### 2. Active Health Checks, Hysteresis, & Worst-Case Detection Time
-- **Goroutine model:** When a `Snapshot` starts, `upstream.Checker` spawns one goroutine per instance for every pool with `health_check.enabled == true` (bounded by configured instances, stopped cleanly via context cancellation + `sync.WaitGroup` + `CloseIdleConnections()`). Small random startup jitter prevents thundering-herd synchronized probes across instances.
-- **Probe semantics:** Each probe sends an HTTP `GET` to `<instanceURL><health_check.path>` using a dedicated `http.Client` with `Timeout`, redirects disabled (`http.ErrUseLastResponse`), and a bounded 4 KiB body drain (`io.CopyN`) before closing so TCP connections are reused. Only `2xx` status codes count as success; redirects, `4xx`, `5xx`, network errors, and timeouts count as failure.
-- **Lock-free state tracking:** Consecutive failure and success counters live as local variables inside each instance's single checker goroutine. Only the resulting boolean health state is published via `Instance.healthy` (`atomic.Bool`).
-- **Hysteresis rationale:** Requiring `unhealthy_threshold` (default `3`) consecutive failures before removing an instance avoids flapping on single transient packet/GC blips, while requiring `healthy_threshold` (default `2`) consecutive successes before re-admitting an instance prevents routing traffic to a flapping process that passes only one startup check.
-- **Worst-case detection time formula:**
-  $$\text{Worst-case removal time} = \text{interval} \times \text{unhealthy\_threshold} + \text{timeout}$$
-  For the defaults (`interval = 5s`, `unhealthy_threshold = 3`, `timeout = 2s`), an instance that dies immediately after a passing probe takes at most `5s * 3 + 2s = 17s` to be removed from rotation.
-- **Optimistic startup:** Instances start `healthy = true` and fire their first probe immediately after startup jitter. *Trade-off:* avoids returning `503` for the entire pool during gateway startup warmup, at the cost of a brief window where a dead instance may receive traffic before failing `unhealthy_threshold` probes.
+### 2. API Key Hashing & Limiter Key Privacy (`internal/ratelimit/policy`)
+- Config files store `sha256(key)` (never raw keys). At runtime, inbound `X-API-Key` values (`1..256` bytes) are hashed with SHA-256 and looked up in a `map[[32]byte]APIKeyEntry`.
+- **Why hash-keyed map lookup instead of `subtle.ConstantTimeCompare`:** Raw secrets are never stored or compared directly; hashing maps inputs to uniform 256-bit digests before map probing, revealing no raw key prefix information.
+- Limiter state keys use `ClientID.Hash()`: 128-bit truncated hex SHA-256 of `"key:<label>"` or `"ip:<ip>"`. Raw API keys and full key hashes are never written into limiter keys, error responses, or logs (only the human-readable `label` is logged).
 
-### 3. Snapshot Reload & Health Carryover
-- During `App.Reload(ctx)`, the new `Snapshot` carries over `Instance.IsHealthy()` state for any `(pool name, canonical instance URL)` present in the previous `Snapshot` (whenever health checks remain enabled for that pool). This prevents `SIGHUP` reloads from resetting known-dead backends back to optimistic-healthy.
-- Lifecycle order on reload: validate -> build & carry over health -> start new checkers -> atomic `Router.Swap` -> stop old checkers. If validation fails, nothing starts or stops.
+### 3. Policy Registry & Reload Semantics
+- Each `Snapshot` owns an immutable `policy.Registry` mapping policy IDs to either `tokenbucket.Limiter` or `slidingwindow.Limiter`.
+- During `App.Reload`, policies whose comparable `Policy` struct is **unchanged** reuse the existing `Limiter` instance so active client counters survive reloads without interruption. Changed policies allocate a fresh `Limiter` (resetting counters), and unused old limiters have their janitors stopped via `CloseUnused` *after* the atomic swap.
 
-### 4. Routing, Path Cleaning, & Proxy Core
-- Host-specific routes beat host-less routes; within a tier, longest `path_prefix` on a segment boundary wins.
-- `path.Clean` normalizes the inbound path before matching and forwards the cleaned path upstream.
-- `http.Server.WriteTimeout` (`60s`) > `RequestTimeout` (`30s`), `MaxIdleConnsPerHost = 128`, and `ReverseProxy.Rewrite` drops inbound `X-Forwarded-*` headers before `SetXForwarded()`.
+### 4. IETF `RateLimit-*` Headers & Temporary Error Handling
+- Emits IETF draft-style `RateLimit-Limit`, `RateLimit-Remaining`, and `RateLimit-Reset` headers (and `Retry-After` + `Cache-Control: no-store` on `429`) instead of legacy `X-RateLimit-*` headers.
+- Limiter errors (such as `ErrTooManyKeys`) currently fail closed with `503 {"error":"rate_limiter_unavailable"}`; configurable failure policies (`fail_open`, `fail_closed`, `bounded_local`, `lease`) are implemented in Module 11.
 
-## Known Limitations (Module 04)
-- **Active checks only:** There is no passive health detection from live request `5xx`/timeouts yet (planned for Module 12). Until active checks trip `unhealthy_threshold`, live requests may still hit a recently crashed backend.
-- **Unweighted round-robin only:** No weighted or least-connections balancing.
-- **No retries or circuit breaking:** Failed requests to a dying instance before removal immediately return `502`/`504`.
-- **No per-route proxy overrides & `SIGHUP`-only reload (no-op on Windows).**
-- **Timeout after headers sent:** Truncates body (`http.ErrAbortHandler`) rather than returning `504`.
+## Known Limitations (Module 07)
+- **Local per-replica state only:** Counters live in process memory. Across `N` gateway replicas, clients hitting different replicas can consume roughly `N × limit` until distributed Redis + Lua limiting is added in Modules 08–10.
+- **Placeholder limiter error handling:** Limiter errors always return `503` fail-closed (Module 11 makes this configurable).
+- **State resets on policy change:** Modifying a policy's parameters creates a new limiter and discards prior counters for that policy.
+- **Fixed cost (`1` per request):** No per-endpoint or weighted token costs yet.
 
 ## Component Inventory
 
 | Component | Status | Responsibility |
 | --- | --- | --- |
-| `internal/config` | **Implemented (Modules 01–04)** | Env loading, strict JSON routes/health-check decoding, and pure `Validate(RoutesConfig)`. |
-| `internal/logging` | **Implemented (Module 01)** | Constructs `slog.Logger` (`json` or `text`) without mutating global logger state. |
-| `internal/upstream` | **Implemented (Modules 03–04)** | Instance health state, lock-free round-robin `Balancer`, bounded hysteresis `Checker`, URL validation. |
-| `internal/router` | **Implemented (Modules 03–04)** | Path cleaning, deterministic matcher, `atomic.Pointer[Snapshot]`, health-state carryover. |
-| `internal/middleware` | **Implemented (Module 02)** | `Recover`, `RequestID`, and `AccessLog` (with `http.Flusher` + `Unwrap()`). |
-| `internal/proxy` | **Implemented (Modules 02–04)** | Per-request balancing, `503` on empty healthy set, `Rewrite` from selected instance, shared Transport. |
-| `internal/server` | **Implemented (Modules 02–03)** | `http.Server` timeouts, non-shadowable local `/healthz`, bounded graceful shutdown. |
-| `internal/app` | **Implemented (Modules 01–04)** | Composition root, startup validation, `Reload(ctx)`, checker lifecycle cleanup. |
-| `cmd/gateway` | **Implemented (Modules 01–03)** | Thin entrypoint wiring config, OS signals, and build-tagged `SIGHUP` reload listener. |
-| `cmd/mockbackend` | **Implemented (Modules 02–04)** | Controllable upstream (`/echo`, `/status`, `/slow`, `/stream`, `/healthz`, `POST /admin/health`). |
-| Load Shedder (`internal/overload`) | **Planned** | Bounded in-flight request admission with `503` shedding. |
-| Rate Limiters (`internal/ratelimit/...`) | **Planned** | Local + Redis/Lua token bucket & sliding window + fallback policies. |
-| Circuit Breaker & Retry Budgets (`internal/breaker`) | **Planned** | Per-instance passive failure isolation, retries, and recovery probing. |
-| Metrics & Observability (`internal/metrics`, Prometheus, Grafana) | **Planned** | Prometheus exposition, dashboards, `pprof`, and k6 load/chaos testing. |
+| `internal/clientip` | **Implemented (Module 07)** | Trusted-proxy CIDR parsing and right-to-left `X-Forwarded-For` extraction. |
+| `internal/ratelimit/policy` | **Implemented (Module 07)** | Policy parsing, API-key SHA-256 lookup, `ClientID.Hash()`, reload-reusable `Registry`. |
+| `internal/middleware/ratelimit.go` | **Implemented (Module 07)** | Rate-limit enforcement between `Router` and `Proxy`, `401`/`429`/`503`, `RateLimit-*` headers. |
+| `cmd/hashkey` | **Implemented (Module 07)** | Reads API key from stdin and prints 64-char SHA-256 hex digest. |
+| `internal/config`, `router`, `app` | **Implemented (Modules 01–07)** | Policy/API-key schema, snapshot registry integration, `GATEWAY_TRUSTED_PROXIES`, `GATEWAY_LIMITER_MAX_KEYS`. |
+| `internal/ratelimit/{tokenbucket,slidingwindow}` | **Implemented (Modules 05–06)** | Sharded local token-bucket and sliding-window-log limiters. |
+| `internal/upstream`, `proxy`, `server` | **Implemented (Modules 02–04)** | Round-robin balancing, active health checks, reverse proxy, graceful shutdown. |
+| Redis Store & Lua (`internal/ratelimit/redisstore`) | **Planned (Modules 08–10)** | Shared distributed rate-limit state across replicas. |
+| Fallback Policies (`internal/ratelimit/fallback`) | **Planned (Module 11)** | Redis health detector, `fail_open`/`fail_closed`/`bounded_local`/leasing. |
+| Circuit Breaker, Load Shedding, Metrics | **Planned (Modules 12–15)** | Passive failure isolation, bounded concurrency, Prometheus + Grafana. |

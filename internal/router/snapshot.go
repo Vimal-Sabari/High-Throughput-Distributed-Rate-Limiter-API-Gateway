@@ -9,13 +9,16 @@ import (
 
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/config"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/middleware"
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit"
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit/policy"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/upstream"
 )
 
-// Snapshot is an immutable compiled routing table, pool map, and health-checker lifecycle handle.
+// Snapshot is an immutable compiled routing table, pool map, policy registry, and checker handle.
 type Snapshot struct {
 	Pools      map[string]*upstream.Pool
 	Matcher    *Matcher
+	Registry   *policy.Registry
 	Checker    *upstream.Checker
 	PoolCount  int
 	RouteCount int
@@ -35,15 +38,45 @@ func (s *Snapshot) StopCheckers() {
 	}
 }
 
-// BuildSnapshot validates cfg and compiles an immutable Snapshot without health state carryover.
+// CloseUnusedLimiters stops janitors for limiters in s that were NOT reused by next.
+func (s *Snapshot) CloseUnusedLimiters(next *Snapshot) {
+	if s == nil || s.Registry == nil {
+		return
+	}
+	var nextReg *policy.Registry
+	if next != nil {
+		nextReg = next.Registry
+	}
+	s.Registry.CloseUnused(nextReg)
+}
+
+// CloseAllLimiters stops all rate-limiter janitors owned by s.
+func (s *Snapshot) CloseAllLimiters() {
+	if s != nil && s.Registry != nil {
+		s.Registry.CloseAll()
+	}
+}
+
+// BuildSnapshot validates cfg and compiles an immutable Snapshot with default limiter settings.
 func BuildSnapshot(cfg config.RoutesConfig) (*Snapshot, error) {
 	return BuildSnapshotWithOptions(cfg, nil, nil)
 }
 
-// BuildSnapshotWithOptions validates cfg, compiles pools and routes, carries over health state
-// from prev for matching (pool name, instance URL) pairs when health checks remain enabled,
-// and prepares the snapshot's Checker without starting it yet.
+// BuildSnapshotWithOptions compiles a Snapshot with default limiter max-keys and real clock.
 func BuildSnapshotWithOptions(cfg config.RoutesConfig, prev *Snapshot, logger *slog.Logger, opts ...upstream.CheckerOption) (*Snapshot, error) {
+	return BuildSnapshotWithConfig(cfg, prev, logger, 0, nil, opts...)
+}
+
+// BuildSnapshotWithConfig validates cfg, builds pools with health carryover, builds or reuses
+// policy limiters from prev, compiles the Matcher, and prepares the Snapshot's Checker.
+func BuildSnapshotWithConfig(
+	cfg config.RoutesConfig,
+	prev *Snapshot,
+	logger *slog.Logger,
+	limiterMaxKeys int,
+	clk ratelimit.Clock,
+	opts ...upstream.CheckerOption,
+) (*Snapshot, error) {
 	if err := config.Validate(cfg); err != nil {
 		return nil, err
 	}
@@ -76,19 +109,30 @@ func BuildSnapshotWithOptions(cfg config.RoutesConfig, prev *Snapshot, logger *s
 		poolList = append(poolList, p)
 	}
 
+	var prevReg *policy.Registry
+	if prev != nil {
+		prevReg = prev.Registry
+	}
+	reg, err := policy.BuildRegistry(cfg, limiterMaxKeys, prevReg, clk)
+	if err != nil {
+		return nil, fmt.Errorf("build policy registry: %w", err)
+	}
+
 	routes := make([]Route, 0, len(cfg.Routes))
 	for _, rc := range cfg.Routes {
 		routes = append(routes, Route{
-			ID:         rc.ID,
-			Host:       rc.Host,
-			PathPrefix: rc.PathPrefix,
-			Pool:       pools[rc.Pool],
+			ID:            rc.ID,
+			Host:          rc.Host,
+			PathPrefix:    rc.PathPrefix,
+			Pool:          pools[rc.Pool],
+			DefaultPolicy: rc.Policy,
 		})
 	}
 
 	return &Snapshot{
 		Pools:      pools,
 		Matcher:    NewMatcher(routes),
+		Registry:   reg,
 		Checker:    upstream.NewChecker(poolList, logger, opts...),
 		PoolCount:  len(pools),
 		RouteCount: len(routes),
@@ -156,6 +200,7 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeNoRoute(w, r)
 		return
 	}
+	m.Registry = s.Registry
 
 	urlCopy := *r.URL
 	urlCopy.Path = m.CleanedPath

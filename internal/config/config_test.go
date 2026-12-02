@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"net/netip"
 	"reflect"
 	"strings"
 	"testing"
@@ -17,7 +18,8 @@ func mapGetenv(env map[string]string) func(string) string {
 
 func defaultValidConfig(routesFile string) config.Config {
 	return config.Config{
-		RoutesFile: routesFile,
+		RoutesFile:     routesFile,
+		LimiterMaxKeys: 100_000,
 		Server: config.ServerConfig{
 			ListenAddr:        ":8080",
 			ShutdownTimeout:   15 * time.Second,
@@ -96,6 +98,8 @@ func TestLoadValid(t *testing.T) {
 			env: map[string]string{
 				"GATEWAY_LISTEN_ADDR":                      "0.0.0.0:8443",
 				"GATEWAY_ROUTES_FILE":                      "prod-routes.json",
+				"GATEWAY_TRUSTED_PROXIES":                  "10.0.0.0/8, 192.168.0.0/16",
+				"GATEWAY_LIMITER_MAX_KEYS":                 "50000",
 				"GATEWAY_SHUTDOWN_TIMEOUT":                 "20s",
 				"GATEWAY_READ_HEADER_TIMEOUT":              "2s",
 				"GATEWAY_READ_TIMEOUT":                     "10s",
@@ -113,6 +117,11 @@ func TestLoadValid(t *testing.T) {
 			},
 			want: config.Config{
 				RoutesFile: "prod-routes.json",
+				TrustedProxies: []netip.Prefix{
+					netip.MustParsePrefix("10.0.0.0/8"),
+					netip.MustParsePrefix("192.168.0.0/16"),
+				},
+				LimiterMaxKeys: 50_000,
 				Server: config.ServerConfig{
 					ListenAddr:        "0.0.0.0:8443",
 					ShutdownTimeout:   20 * time.Second,
@@ -237,6 +246,16 @@ func TestLoadInvalid(t *testing.T) {
 			name:        "out-of-range port",
 			env:         base(map[string]string{"GATEWAY_LISTEN_ADDR": ":65536"}),
 			wantSubstrs: []string{"GATEWAY_LISTEN_ADDR", ":65536"},
+		},
+		{
+			name:        "invalid trusted proxies cidr",
+			env:         base(map[string]string{"GATEWAY_TRUSTED_PROXIES": "10.0.0.1"}),
+			wantSubstrs: []string{"GATEWAY_TRUSTED_PROXIES", "10.0.0.1"},
+		},
+		{
+			name:        "zero limiter max keys",
+			env:         base(map[string]string{"GATEWAY_LIMITER_MAX_KEYS": "0"}),
+			wantSubstrs: []string{"GATEWAY_LIMITER_MAX_KEYS", "0"},
 		},
 		{
 			name: "multiple errors reported together",
