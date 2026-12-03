@@ -11,9 +11,13 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
+	"net/http/pprof"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -25,8 +29,13 @@ const (
 	DefaultReadHeaderTimeout = 5 * time.Second
 	// DefaultReadTimeout bounds full request reads on the admin server.
 	DefaultReadTimeout = 10 * time.Second
-	// DefaultWriteTimeout bounds response writes on the admin server (Module 16 may raise this for pprof).
+	// DefaultWriteTimeout bounds response writes on the admin server when pprof is disabled.
 	DefaultWriteTimeout = 15 * time.Second
+	// MaxPprofSeconds caps the maximum seconds parameter accepted by pprof profile and trace handlers.
+	MaxPprofSeconds = 60
+	// DefaultPprofWriteTimeout raises the admin WriteTimeout when pprof is enabled so captures up
+	// to MaxPprofSeconds complete cleanly without hitting the 15s metrics write deadline.
+	DefaultPprofWriteTimeout = 75 * time.Second
 	// DefaultIdleTimeout bounds keep-alive idle connections between scrapes.
 	DefaultIdleTimeout = 60 * time.Second
 	// DefaultMetricsTimeout caps single /metrics gather/encode time safely below DefaultWriteTimeout.
@@ -39,6 +48,7 @@ const (
 type Config struct {
 	Addr            string
 	ShutdownTimeout time.Duration
+	PprofEnabled    bool
 }
 
 // Server wraps a standalone http.Server serving /metrics and /healthz on its own mux and port.
@@ -112,12 +122,18 @@ func New(cfg Config, gatherer prometheus.Gatherer, logger *slog.Logger) (*Server
 		}
 	})
 
+	writeTimeout := DefaultWriteTimeout
+	if cfg.PprofEnabled {
+		writeTimeout = DefaultPprofWriteTimeout
+		registerPprofHandlers(mux)
+	}
+
 	httpSrv := &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           mux,
 		ReadHeaderTimeout: DefaultReadHeaderTimeout,
 		ReadTimeout:       DefaultReadTimeout,
-		WriteTimeout:      DefaultWriteTimeout,
+		WriteTimeout:      writeTimeout,
 		IdleTimeout:       DefaultIdleTimeout,
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
 	}
@@ -127,6 +143,49 @@ func New(cfg Config, gatherer prometheus.Gatherer, logger *slog.Logger) (*Server
 		shutdownTimeout: cfg.ShutdownTimeout,
 		logger:          logger,
 	}, nil
+}
+
+// Handler returns the admin server's isolated mux for testing (never http.DefaultServeMux).
+func (s *Server) Handler() http.Handler {
+	return s.httpServer.Handler
+}
+
+// WriteTimeout returns the effective HTTP WriteTimeout configured on the admin server.
+func (s *Server) WriteTimeout() time.Duration {
+	return s.httpServer.WriteTimeout
+}
+
+func registerPprofHandlers(mux *http.ServeMux) {
+	var inFlight atomic.Bool
+
+	guardCapture := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if q := r.URL.Query(); q.Has("seconds") {
+				secStr := q.Get("seconds")
+				sec, err := strconv.ParseFloat(secStr, 64)
+				if err != nil || math.IsNaN(sec) || math.IsInf(sec, 0) || sec <= 0 || sec > MaxPprofSeconds {
+					http.Error(w, fmt.Sprintf("invalid seconds parameter %q: must be in (0, %d]", secStr, MaxPprofSeconds), http.StatusBadRequest)
+					return
+				}
+			}
+			if !inFlight.CompareAndSwap(false, true) {
+				w.Header().Set("Retry-After", "5")
+				http.Error(w, "another profile or trace capture is already running", http.StatusTooManyRequests)
+				return
+			}
+			defer inFlight.Store(false)
+			next.ServeHTTP(w, r)
+		})
+	}
+
+	mux.HandleFunc("/debug/pprof/", pprof.Index)
+	mux.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)
+	mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
+	mux.Handle("/debug/pprof/profile", guardCapture(http.HandlerFunc(pprof.Profile)))
+	mux.Handle("/debug/pprof/trace", guardCapture(http.HandlerFunc(pprof.Trace)))
+	for _, name := range []string{"heap", "allocs", "goroutine", "mutex", "block", "threadcreate"} {
+		mux.Handle("/debug/pprof/"+name, guardCapture(pprof.Handler(name)))
+	}
 }
 
 // Listen binds the configured TCP address before serving so startup callers fail synchronously

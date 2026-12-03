@@ -83,6 +83,10 @@ const (
 	envFallbackSafetyPercent = "GATEWAY_FALLBACK_SAFETY_PERCENT"
 	envLeaseTTL              = "GATEWAY_LEASE_TTL"
 
+	envPprofEnabled       = "GATEWAY_PPROF_ENABLED"
+	envPprofMutexFraction = "GATEWAY_PPROF_MUTEX_FRACTION"
+	envPprofBlockRate     = "GATEWAY_PPROF_BLOCK_RATE"
+
 	defaultListenAddr                  = ":8080"
 	defaultAdminAddr                   = "127.0.0.1:9102"
 	defaultLimiterMaxKeys              = 100_000
@@ -260,6 +264,14 @@ type FallbackConfig struct {
 	LeaseTTL              time.Duration
 }
 
+// PprofConfig controls runtime pprof endpoints on the isolated admin listener and process-global
+// mutex/block sampling rates. MutexFraction and BlockRate apply global runtime overhead when > 0.
+type PprofConfig struct {
+	Enabled       bool
+	MutexFraction int
+	BlockRate     int // nanoseconds; 1 records every blocking event
+}
+
 // Config holds the complete validated configuration for the gateway.
 type Config struct {
 	AdminAddr      string
@@ -273,13 +285,14 @@ type Config struct {
 	Log            LogConfig
 	Redis          RedisConfig
 	Fallback       FallbackConfig
+	Pprof          PprofConfig
 }
 
 // String returns a redacted representation of Config.
 func (c Config) String() string {
 	return fmt.Sprintf(
-		"{AdminAddr:%s RoutesFile:%s TrustedProxies:%v LimiterMaxKeys:%d LimiterBackend:%s InstanceID:%s Server:%+v Proxy:%+v Log:%+v Redis:%s Fallback:%+v}",
-		c.AdminAddr, c.RoutesFile, c.TrustedProxies, c.LimiterMaxKeys, c.LimiterBackend, c.InstanceID, c.Server, c.Proxy, c.Log, c.Redis.String(), c.Fallback,
+		"{AdminAddr:%s RoutesFile:%s TrustedProxies:%v LimiterMaxKeys:%d LimiterBackend:%s InstanceID:%s Server:%+v Proxy:%+v Log:%+v Redis:%s Fallback:%+v Pprof:%+v}",
+		c.AdminAddr, c.RoutesFile, c.TrustedProxies, c.LimiterMaxKeys, c.LimiterBackend, c.InstanceID, c.Server, c.Proxy, c.Log, c.Redis.String(), c.Fallback, c.Pprof,
 	)
 }
 
@@ -328,6 +341,11 @@ func (c Config) LogValue() slog.Value {
 			slog.Int("expected_replicas", c.Fallback.ExpectedReplicas),
 			slog.Int("safety_percent", c.Fallback.SafetyPercent),
 			slog.Duration("lease_ttl", c.Fallback.LeaseTTL),
+		),
+		slog.Group("pprof",
+			slog.Bool("enabled", c.Pprof.Enabled),
+			slog.Int("mutex_fraction", c.Pprof.MutexFraction),
+			slog.Int("block_rate", c.Pprof.BlockRate),
 		),
 	)
 }
@@ -605,6 +623,20 @@ func LoadLookup(lookup func(string) (string, bool)) (Config, error) {
 	loadBoundedInt(getenv, envExpectedReplicas, 0, 1_000_000, &cfg.Fallback.ExpectedReplicas, &errs)
 	loadBoundedInt(getenv, envFallbackSafetyPercent, 1, 100, &cfg.Fallback.SafetyPercent, &errs)
 	loadDuration(getenv, envLeaseTTL, &cfg.Fallback.LeaseTTL, &errs)
+
+	if v := getenv(envPprofEnabled); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s=%q: invalid boolean: %w", envPprofEnabled, v, err))
+		} else {
+			cfg.Pprof.Enabled = b
+		}
+	}
+	loadNonNegativeInt(getenv, envPprofMutexFraction, &cfg.Pprof.MutexFraction, &errs)
+	loadNonNegativeInt(getenv, envPprofBlockRate, &cfg.Pprof.BlockRate, &errs)
+	if cfg.Pprof.Enabled && cfg.AdminAddr == "" {
+		errs = append(errs, fmt.Errorf("%s=true requires %s to be non-empty", envPprofEnabled, envAdminAddr))
+	}
 
 	if len(errs) > 0 {
 		return Config{}, errors.Join(errs...)

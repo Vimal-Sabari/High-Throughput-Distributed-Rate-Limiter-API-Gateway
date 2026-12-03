@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -46,9 +47,38 @@ type App struct {
 	adminAddrBox   atomic.Value
 }
 
+// HandlerDeps supplies optional overrides for constructing the gateway HTTP handler chain
+// without binding TCP listeners (intended for benchmarks and isolated integration harnesses).
+type HandlerDeps struct {
+	Logger          *slog.Logger
+	Transport       http.RoundTripper
+	EnableMetrics   bool
+	DisableCheckers bool
+	CheckerOpts     []upstream.CheckerOption
+}
+
+// BuildHandler constructs the complete public gateway HTTP handler chain using cfg and deps
+// without starting listeners. The returned cleanup func releases limiters, transport pools,
+// and optional Redis/health-checker resources.
+func BuildHandler(cfg config.Config, deps HandlerDeps) (http.Handler, func(), error) {
+	application, err := newWithDeps(cfg, deps)
+	if err != nil {
+		return nil, nil, err
+	}
+	return application.PublicHandler(), application.Close, nil
+}
+
 // New loads and validates the initial routes/policies snapshot, initializes optional Redis
 // connectivity, starts active health checkers, and wires the router -> rate-limit -> proxy pipeline.
 func New(cfg config.Config, logger *slog.Logger, checkerOpts ...upstream.CheckerOption) (*App, error) {
+	return newWithDeps(cfg, HandlerDeps{
+		Logger:      logger,
+		CheckerOpts: checkerOpts,
+	})
+}
+
+func newWithDeps(cfg config.Config, deps HandlerDeps) (*App, error) {
+	logger := deps.Logger
 	if logger == nil {
 		// Fall back to a no-op logger rather than using a global or panicking.
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -61,6 +91,23 @@ func New(cfg config.Config, logger *slog.Logger, checkerOpts ...upstream.Checker
 	}
 	if cfg.LimiterBackend == config.LimiterBackendRedis && cfg.Redis.Addr == "" {
 		return nil, fmt.Errorf("app: limiter backend %q requires GATEWAY_REDIS_ADDR", cfg.LimiterBackend)
+	}
+	if cfg.Pprof.Enabled && cfg.AdminAddr == "" {
+		return nil, errors.New("app: GATEWAY_PPROF_ENABLED=true requires GATEWAY_ADMIN_ADDR")
+	}
+	if cfg.Pprof.MutexFraction > 0 {
+		runtime.SetMutexProfileFraction(cfg.Pprof.MutexFraction)
+	}
+	if cfg.Pprof.BlockRate > 0 {
+		runtime.SetBlockProfileRate(cfg.Pprof.BlockRate)
+	}
+	if cfg.Pprof.Enabled {
+		logger.Warn(
+			"pprof profiling enabled on unauthenticated admin listener; exposes runtime memory and stack internals",
+			slog.String("admin_addr", cfg.AdminAddr),
+			slog.Int("mutex_fraction", cfg.Pprof.MutexFraction),
+			slog.Int("block_rate_ns", cfg.Pprof.BlockRate),
+		)
 	}
 
 	var redisClient *redisstore.Client
@@ -119,7 +166,7 @@ func New(cfg config.Config, logger *slog.Logger, checkerOpts ...upstream.Checker
 		rtPtr       atomic.Pointer[router.Router]
 		srvPtr      atomic.Pointer[server.Server]
 	)
-	if cfg.AdminAddr != "" {
+	if cfg.AdminAddr != "" || deps.EnableMetrics {
 		reg = metrics.New(metrics.Options{
 			SnapshotFn: func() metrics.SnapshotView {
 				rt := rtPtr.Load()
@@ -163,7 +210,7 @@ func New(cfg config.Config, logger *slog.Logger, checkerOpts ...upstream.Checker
 		RedisObserver: redisObs,
 	}
 	routeLimits := routeValidationLimits(cfg)
-	initialSnap, err := router.BuildSnapshotWithLimits(routesCfg, nil, logger, policyOpts, routeLimits, checkerOpts...)
+	initialSnap, err := router.BuildSnapshotWithLimits(routesCfg, nil, logger, policyOpts, routeLimits, deps.CheckerOpts...)
 	if err != nil {
 		if redisClient != nil {
 			_ = redisClient.Close()
@@ -173,10 +220,17 @@ func New(cfg config.Config, logger *slog.Logger, checkerOpts ...upstream.Checker
 
 	// Share a single long-lived transport across all upstream pools so connection
 	// pooling and idle limits apply globally.
-	transport := proxy.NewTransport(cfg.Proxy)
+	var (
+		transport    *http.Transport
+		roundTripper http.RoundTripper = deps.Transport
+	)
+	if roundTripper == nil {
+		transport = proxy.NewTransport(cfg.Proxy)
+		roundTripper = transport
+	}
 	reverseProxy, err := proxy.New(
 		cfg.Server.RequestTimeout,
-		transport,
+		roundTripper,
 		logger,
 		proxy.WithDefaultHeaderTimeout(cfg.Proxy.ResponseHeaderTimeout),
 		proxy.WithUpstreamObserver(upstreamObs),
@@ -219,6 +273,7 @@ func New(cfg config.Config, logger *slog.Logger, checkerOpts ...upstream.Checker
 		adminSrv, err = admin.New(admin.Config{
 			Addr:            cfg.AdminAddr,
 			ShutdownTimeout: cfg.Server.ShutdownTimeout,
+			PprofEnabled:    cfg.Pprof.Enabled,
 		}, reg.Gatherer(), logger)
 		if err != nil {
 			initialSnap.CloseAllLimiters()
@@ -229,7 +284,9 @@ func New(cfg config.Config, logger *slog.Logger, checkerOpts ...upstream.Checker
 		}
 	}
 
-	initialSnap.StartCheckers()
+	if !deps.DisableCheckers {
+		initialSnap.StartCheckers()
+	}
 
 	return &App{
 		cfg:            cfg,
@@ -242,7 +299,7 @@ func New(cfg config.Config, logger *slog.Logger, checkerOpts ...upstream.Checker
 		redis:          redisClient,
 		detector:       detector,
 		globalOverload: globalOverload,
-		checkerOpts:    checkerOpts,
+		checkerOpts:    deps.CheckerOpts,
 	}, nil
 }
 
@@ -574,6 +631,22 @@ func (a *App) RedisClient() *redisstore.Client {
 // Detector returns the Redis health detector when running with the Redis backend, or nil otherwise.
 func (a *App) Detector() *fallback.Detector {
 	return a.detector
+}
+
+// PublicHandler returns the public gateway HTTP handler (isolated from http.DefaultServeMux).
+func (a *App) PublicHandler() http.Handler {
+	if a.server == nil {
+		return nil
+	}
+	return a.server.Handler()
+}
+
+// AdminHandler returns the admin HTTP handler (isolated from http.DefaultServeMux), or nil if disabled.
+func (a *App) AdminHandler() http.Handler {
+	if a.admin == nil {
+		return nil
+	}
+	return a.admin.Handler()
 }
 
 // GlobalOverloadStats returns atomic concurrency/shedding counters for the global overload limiter.

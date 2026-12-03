@@ -102,6 +102,11 @@ func NewWithOptions(cfg config.ServerConfig, proxyHandler http.Handler, transpor
 	}
 }
 
+// Handler returns the server's HTTP handler (useful for verifying it is isolated from http.DefaultServeMux).
+func (s *Server) Handler() http.Handler {
+	return s.httpServer.Handler
+}
+
 // ActiveConnections returns the active accepted connection count tracked by the connection limiter,
 // or 0 when connection limiting is disabled or not yet serving.
 func (s *Server) ActiveConnections() int64 {

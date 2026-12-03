@@ -24,3 +24,7 @@ Thumbs.db
 # Local environment overrides
 .env
 .env.local
+
+# Raw runtime profile captures (keep large binaries out of git)
+/profiles/
+*.pb.gz

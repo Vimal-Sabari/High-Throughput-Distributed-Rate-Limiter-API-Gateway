@@ -1,0 +1,67 @@
+env_go_version: go1.26.0
+env_goos: windows
+env_goarch: amd64
+env_num_cpu: 24
+env_gomaxprocs: 24
+env_cpu_model: 13th Gen Intel(R) Core(TM) i7-13700HX
+env_power_plan: Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+goos: windows
+goarch: amd64
+pkg: github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/test/bench
+cpu: 13th Gen Intel(R) Core(TM) i7-13700HX
+                                    │ docs/perf/baseline/bench.txt │
+                                    │            sec/op            │
+GatewaySynthetic/ProxyOnly-24                         10.21µ ± 12%
+GatewaySynthetic/Policy_HotKey-24                     10.09µ ±  3%
+GatewaySynthetic/Policy_10kKeys-24                    8.145µ ±  3%
+GatewaySynthetic/Metrics-24                           13.18µ ± 11%
+GatewaySynthetic/AccessLog-24                         12.31µ ±  7%
+GatewaySynthetic/BreakerAndRetry-24                   10.45µ ±  4%
+GatewaySynthetic/Full-24                              9.009µ ±  3%
+GatewayLoopback/Direct-24                             10.78µ ±  2%
+GatewayLoopback/ProxyOnly-24                          38.56µ ±  2%
+GatewayLoopback/Policy_HotKey-24                      38.95µ ±  2%
+GatewayLoopback/Policy_10kKeys-24                     26.13µ ±  1%
+GatewayLoopback/Metrics-24                            37.90µ ±  4%
+GatewayLoopback/AccessLog-24                          40.24µ ±  4%
+GatewayLoopback/BreakerAndRetry-24                    38.48µ ±  3%
+GatewayLoopback/Full-24                               28.09µ ±  1%
+geomean                                               18.34µ
+
+                                    │ docs/perf/baseline/bench.txt │
+                                    │             B/op             │
+GatewaySynthetic/ProxyOnly-24                         39.12Ki ± 0%
+GatewaySynthetic/Policy_HotKey-24                     39.33Ki ± 0%
+GatewaySynthetic/Policy_10kKeys-24                    39.26Ki ± 0%
+GatewaySynthetic/Metrics-24                           39.13Ki ± 0%
+GatewaySynthetic/AccessLog-24                         39.54Ki ± 0%
+GatewaySynthetic/BreakerAndRetry-24                   39.09Ki ± 0%
+GatewaySynthetic/Full-24                              39.89Ki ± 0%
+GatewayLoopback/Direct-24                             6.538Ki ± 0%
+GatewayLoopback/ProxyOnly-24                          53.03Ki ± 0%
+GatewayLoopback/Policy_HotKey-24                      53.80Ki ± 0%
+GatewayLoopback/Policy_10kKeys-24                     51.87Ki ± 0%
+GatewayLoopback/Metrics-24                            52.78Ki ± 0%
+GatewayLoopback/AccessLog-24                          53.46Ki ± 0%
+GatewayLoopback/BreakerAndRetry-24                    52.91Ki ± 0%
+GatewayLoopback/Full-24                               52.57Ki ± 0%
+geomean                                               40.08Ki
+
+                                    │ docs/perf/baseline/bench.txt │
+                                    │          allocs/op           │
+GatewaySynthetic/ProxyOnly-24                           84.00 ± 0%
+GatewaySynthetic/Policy_HotKey-24                       96.00 ± 0%
+GatewaySynthetic/Policy_10kKeys-24                      96.00 ± 0%
+GatewaySynthetic/Metrics-24                             84.00 ± 0%
+GatewaySynthetic/AccessLog-24                           86.00 ± 0%
+GatewaySynthetic/BreakerAndRetry-24                     84.00 ± 0%
+GatewaySynthetic/Full-24                                97.00 ± 0%
+GatewayLoopback/Direct-24                               73.00 ± 0%
+GatewayLoopback/ProxyOnly-24                            230.0 ± 0%
+GatewayLoopback/Policy_HotKey-24                        252.0 ± 0%
+GatewayLoopback/Policy_10kKeys-24                       249.5 ± 0%
+GatewayLoopback/Metrics-24                              230.0 ± 0%
+GatewayLoopback/AccessLog-24                            234.0 ± 0%
+GatewayLoopback/BreakerAndRetry-24                      230.0 ± 0%
+GatewayLoopback/Full-24                                 251.5 ± 0%
+geomean                                                 139.6

@@ -1,4 +1,4 @@
-.PHONY: build test race vet fmt run run-backend tidy redis-up redis-down test-redis compose-up compose-down quotacheck-compose obs-up obs-down dashcheck-static dashcheck-live
+.PHONY: build test race vet fmt run run-backend tidy redis-up redis-down test-redis compose-up compose-down quotacheck-compose obs-up obs-down dashcheck-static dashcheck-live bench-tools bench bench-save bench-compare
 
 BINARY := bin/gateway
 MOCK_BINARY := bin/mockbackend
@@ -70,3 +70,18 @@ dashcheck-static:
 
 dashcheck-live:
 	go run ./cmd/dashcheck -live $${PROMETHEUS_URL:-http://127.0.0.1:9090}
+
+BENCHSTAT_PKG := golang.org/x/perf/cmd/benchstat@v0.0.0-20261117185222-4febdb082b2c
+
+bench-tools:
+	go install $(BENCHSTAT_PKG)
+
+bench:
+	go test -run=^$$ -bench=. -benchmem -count=10 ./test/bench/...
+
+bench-save:
+	mkdir -p docs/perf/baseline
+	go test -run=^$$ -bench=. -benchmem -count=10 ./test/bench/... | tee docs/perf/baseline/bench.txt
+
+bench-compare:
+	benchstat docs/perf/baseline/bench.txt docs/perf/after.txt

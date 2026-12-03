@@ -691,3 +691,50 @@ func TestLoadAccessLogConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadPprofConfig(t *testing.T) {
+	cfg, err := config.Load(mapGetenv(map[string]string{
+		"GATEWAY_ROUTES_FILE":          "routes.json",
+		"GATEWAY_PPROF_ENABLED":        "true",
+		"GATEWAY_PPROF_MUTEX_FRACTION": "5",
+		"GATEWAY_PPROF_BLOCK_RATE":     "1000000",
+	}))
+	if err != nil {
+		t.Fatalf("Load() unexpected error: %v", err)
+	}
+	if !cfg.Pprof.Enabled || cfg.Pprof.MutexFraction != 5 || cfg.Pprof.BlockRate != 1000000 {
+		t.Fatalf("unexpected Pprof config: %+v", cfg.Pprof)
+	}
+
+	// Enabled without admin listener must fail validation.
+	_, err = config.LoadLookup(func(k string) (string, bool) {
+		switch k {
+		case "GATEWAY_ROUTES_FILE":
+			return "routes.json", true
+		case "GATEWAY_ADMIN_ADDR":
+			return "", true
+		case "GATEWAY_PPROF_ENABLED":
+			return "true", true
+		default:
+			return "", false
+		}
+	})
+	if err == nil || !strings.Contains(err.Error(), "GATEWAY_PPROF_ENABLED") || !strings.Contains(err.Error(), "GATEWAY_ADMIN_ADDR") {
+		t.Fatalf("expected error pairing GATEWAY_PPROF_ENABLED and GATEWAY_ADMIN_ADDR, got %v", err)
+	}
+
+	_, err = config.Load(mapGetenv(map[string]string{
+		"GATEWAY_ROUTES_FILE":          "routes.json",
+		"GATEWAY_PPROF_ENABLED":        "notabool",
+		"GATEWAY_PPROF_MUTEX_FRACTION": "-1",
+		"GATEWAY_PPROF_BLOCK_RATE":     "-5",
+	}))
+	if err == nil {
+		t.Fatal("expected error for invalid pprof env values")
+	}
+	for _, want := range []string{"GATEWAY_PPROF_ENABLED", "GATEWAY_PPROF_MUTEX_FRACTION", "GATEWAY_PPROF_BLOCK_RATE"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q missing %q", err.Error(), want)
+		}
+	}
+}
