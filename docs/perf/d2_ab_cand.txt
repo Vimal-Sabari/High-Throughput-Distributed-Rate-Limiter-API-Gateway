@@ -1,0 +1,160 @@
+env_go_version: go1.26.0
+env_goos: windows
+env_goarch: amd64
+env_num_cpu: 24
+env_gomaxprocs: 24
+env_cpu_model: 13th Gen Intel(R) Core(TM) i7-13700HX
+env_power_plan: Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+goos: windows
+goarch: amd64
+pkg: github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/test/bench
+cpu: 13th Gen Intel(R) Core(TM) i7-13700HX
+BenchmarkGatewaySynthetic/ProxyOnly-24         	  112024	      2011 ns/op	    7168 B/op	      78 allocs/op
+BenchmarkGatewaySynthetic/Full-24              	  103512	      2435 ns/op	    7710 B/op	      91 allocs/op
+BenchmarkGatewayLoopback/ProxyOnly-24          	   12418	     19653 ns/op	   22106 B/op	     222 allocs/op
+BenchmarkGatewayLoopback/Full-24               	    3639	     87065 ns/op	   22497 B/op	     248 allocs/op
+PASS
+env_go_version: go1.26.0
+env_goos: windows
+env_goarch: amd64
+env_num_cpu: 24
+env_gomaxprocs: 24
+env_cpu_model: 13th Gen Intel(R) Core(TM) i7-13700HX
+env_power_plan: Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+goos: windows
+goarch: amd64
+pkg: github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/test/bench
+cpu: 13th Gen Intel(R) Core(TM) i7-13700HX
+BenchmarkGatewaySynthetic/ProxyOnly-24         	  122907	      2027 ns/op	    7218 B/op	      78 allocs/op
+BenchmarkGatewaySynthetic/Full-24              	  102024	      2306 ns/op	    7765 B/op	      91 allocs/op
+BenchmarkGatewayLoopback/ProxyOnly-24          	   13890	    138212 ns/op	   20895 B/op	     222 allocs/op
+BenchmarkGatewayLoopback/Full-24               	    1291	    165494 ns/op	   23698 B/op	     251 allocs/op
+PASS
+env_go_version: go1.26.0
+env_goos: windows
+env_goarch: amd64
+env_num_cpu: 24
+env_gomaxprocs: 24
+env_cpu_model: 13th Gen Intel(R) Core(TM) i7-13700HX
+env_power_plan: Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+goos: windows
+goarch: amd64
+pkg: github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/test/bench
+cpu: 13th Gen Intel(R) Core(TM) i7-13700HX
+BenchmarkGatewaySynthetic/ProxyOnly-24         	  105822	      2105 ns/op	    7333 B/op	      78 allocs/op
+BenchmarkGatewaySynthetic/Full-24              	   92605	      2456 ns/op	    7717 B/op	      91 allocs/op
+BenchmarkGatewayLoopback/ProxyOnly-24          	   11845	     26882 ns/op	   22147 B/op	     222 allocs/op
+BenchmarkGatewayLoopback/Full-24               	    1219	    194558 ns/op	   23800 B/op	     252 allocs/op
+PASS
+env_go_version: go1.26.0
+env_goos: windows
+env_goarch: amd64
+env_num_cpu: 24
+env_gomaxprocs: 24
+env_cpu_model: 13th Gen Intel(R) Core(TM) i7-13700HX
+env_power_plan: Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+goos: windows
+goarch: amd64
+pkg: github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/test/bench
+cpu: 13th Gen Intel(R) Core(TM) i7-13700HX
+BenchmarkGatewaySynthetic/ProxyOnly-24         	  114400	      1997 ns/op	    7195 B/op	      78 allocs/op
+BenchmarkGatewaySynthetic/Full-24              	  104593	      2413 ns/op	    7705 B/op	      91 allocs/op
+BenchmarkGatewayLoopback/ProxyOnly-24          	   13743	     96227 ns/op	   21192 B/op	     222 allocs/op
+BenchmarkGatewayLoopback/Full-24               	    1026	    208456 ns/op	   24296 B/op	     252 allocs/op
+PASS
+env_go_version: go1.26.0
+env_goos: windows
+env_goarch: amd64
+env_num_cpu: 24
+env_gomaxprocs: 24
+env_cpu_model: 13th Gen Intel(R) Core(TM) i7-13700HX
+env_power_plan: Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+goos: windows
+goarch: amd64
+pkg: github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/test/bench
+cpu: 13th Gen Intel(R) Core(TM) i7-13700HX
+BenchmarkGatewaySynthetic/ProxyOnly-24         	  114702	      2040 ns/op	    7139 B/op	      78 allocs/op
+BenchmarkGatewaySynthetic/Full-24              	  102609	      2367 ns/op	    7708 B/op	      91 allocs/op
+BenchmarkGatewayLoopback/ProxyOnly-24          	   10816	     19398 ns/op	   21856 B/op	     222 allocs/op
+BenchmarkGatewayLoopback/Full-24               	    1238	    251516 ns/op	   23301 B/op	     250 allocs/op
+PASS
+env_go_version: go1.26.0
+env_goos: windows
+env_goarch: amd64
+env_num_cpu: 24
+env_gomaxprocs: 24
+env_cpu_model: 13th Gen Intel(R) Core(TM) i7-13700HX
+env_power_plan: Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+goos: windows
+goarch: amd64
+pkg: github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/test/bench
+cpu: 13th Gen Intel(R) Core(TM) i7-13700HX
+BenchmarkGatewaySynthetic/ProxyOnly-24         	   99876	      2241 ns/op	    7224 B/op	      78 allocs/op
+BenchmarkGatewaySynthetic/Full-24              	   93076	      2287 ns/op	    7690 B/op	      91 allocs/op
+BenchmarkGatewayLoopback/ProxyOnly-24          	   13749	    123428 ns/op	   20991 B/op	     222 allocs/op
+BenchmarkGatewayLoopback/Full-24               	    1210	    223801 ns/op	   24048 B/op	     252 allocs/op
+PASS
+env_go_version: go1.26.0
+env_goos: windows
+env_goarch: amd64
+env_num_cpu: 24
+env_gomaxprocs: 24
+env_cpu_model: 13th Gen Intel(R) Core(TM) i7-13700HX
+env_power_plan: Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+goos: windows
+goarch: amd64
+pkg: github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/test/bench
+cpu: 13th Gen Intel(R) Core(TM) i7-13700HX
+BenchmarkGatewaySynthetic/ProxyOnly-24         	  118017	      2046 ns/op	    7300 B/op	      78 allocs/op
+BenchmarkGatewaySynthetic/Full-24              	  102728	      2396 ns/op	    7725 B/op	      91 allocs/op
+BenchmarkGatewayLoopback/ProxyOnly-24          	   13496	    146167 ns/op	   20869 B/op	     222 allocs/op
+BenchmarkGatewayLoopback/Full-24               	     868	    231940 ns/op	   23775 B/op	     253 allocs/op
+PASS
+env_go_version: go1.26.0
+env_goos: windows
+env_goarch: amd64
+env_num_cpu: 24
+env_gomaxprocs: 24
+env_cpu_model: 13th Gen Intel(R) Core(TM) i7-13700HX
+env_power_plan: Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+goos: windows
+goarch: amd64
+pkg: github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/test/bench
+cpu: 13th Gen Intel(R) Core(TM) i7-13700HX
+BenchmarkGatewaySynthetic/ProxyOnly-24         	  116886	      2043 ns/op	    7242 B/op	      78 allocs/op
+BenchmarkGatewaySynthetic/Full-24              	   98737	      2297 ns/op	    7727 B/op	      91 allocs/op
+BenchmarkGatewayLoopback/ProxyOnly-24          	   14298	    102808 ns/op	   21108 B/op	     221 allocs/op
+BenchmarkGatewayLoopback/Full-24               	     998	    226002 ns/op	   24381 B/op	     253 allocs/op
+PASS
+env_go_version: go1.26.0
+env_goos: windows
+env_goarch: amd64
+env_num_cpu: 24
+env_gomaxprocs: 24
+env_cpu_model: 13th Gen Intel(R) Core(TM) i7-13700HX
+env_power_plan: Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+goos: windows
+goarch: amd64
+pkg: github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/test/bench
+cpu: 13th Gen Intel(R) Core(TM) i7-13700HX
+BenchmarkGatewaySynthetic/ProxyOnly-24         	  108728	      2015 ns/op	    7209 B/op	      78 allocs/op
+BenchmarkGatewaySynthetic/Full-24              	   97518	      2306 ns/op	    7768 B/op	      91 allocs/op
+BenchmarkGatewayLoopback/ProxyOnly-24          	   14373	     87788 ns/op	   20831 B/op	     221 allocs/op
+BenchmarkGatewayLoopback/Full-24               	     846	    251960 ns/op	   26045 B/op	     256 allocs/op
+PASS
+env_go_version: go1.26.0
+env_goos: windows
+env_goarch: amd64
+env_num_cpu: 24
+env_gomaxprocs: 24
+env_cpu_model: 13th Gen Intel(R) Core(TM) i7-13700HX
+env_power_plan: Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+goos: windows
+goarch: amd64
+pkg: github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/test/bench
+cpu: 13th Gen Intel(R) Core(TM) i7-13700HX
+BenchmarkGatewaySynthetic/ProxyOnly-24         	  121626	      2053 ns/op	    7268 B/op	      78 allocs/op
+BenchmarkGatewaySynthetic/Full-24              	  103874	      2130 ns/op	    7680 B/op	      91 allocs/op
+BenchmarkGatewayLoopback/ProxyOnly-24          	   13197	     92647 ns/op	   20892 B/op	     221 allocs/op
+BenchmarkGatewayLoopback/Full-24               	    1012	    291170 ns/op	   24590 B/op	     254 allocs/op
+PASS

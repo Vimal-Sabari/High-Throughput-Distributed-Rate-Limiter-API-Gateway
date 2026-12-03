@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes the architecture of the High-Throughput Distributed Rate Limiter & API Gateway as of **Module 14**. Gateway replicas enforce TCP connection caps, body/header bounds, global & per-pool overload concurrency shedding, local or Redis distributed rate limiting with outage fallback modes (`fail_closed`, `fail_open`, `bounded_local`, `lease`), per-instance circuit breakers, budgeted retries, route/header timeouts, and isolated Prometheus metrics exposed on a dedicated admin listener; Grafana dashboards and k6/pprof optimization remain **planned**.
+This document describes the architecture of the High-Throughput Distributed Rate Limiter & API Gateway as of **Module 16**. Gateway replicas enforce TCP connection caps, body/header bounds, global & per-pool overload concurrency shedding, local or Redis distributed rate limiting with outage fallback modes (`fail_closed`, `fail_open`, `bounded_local`, `lease`), per-instance circuit breakers, budgeted retries, route/header timeouts, isolated Prometheus metrics plus opt-in `pprof` endpoints on the admin listener, structured JSON access logs, and hot-path optimizations (`proxyBufferPool`, lazy logger context, lock-free SplitMix64 request IDs, precomputed `ClientHash`, and canonical header lookups); k6 stress/chaos testing and production Compose hardening remain **planned**.
 
 ## Implemented Request Lifecycle (Module 14)
 
@@ -108,4 +108,5 @@ flowchart TD
 | Fault Injection & Integration Suite (`faultproxy`, `test/integration`) | **Implemented (Modules 10–13)** | TCP `Blackhole`/`Refuse`/`Latency` proxy and multi-process / backpressure integration suites. |
 | `internal/logging`, `internal/middleware/accesslog.go` | **Implemented (Modules 01–02, 15)** | Structured `slog.LogAttrs` access logs, `logging.FromContext` correlation, 512B cleaned-path truncation, FNV-1a+SplitMix64 sampling, array-backed error cap + `suppressed` counter. |
 | Dashboards, Alerts & `dashcheck` (`deployments/`, `internal/dashcheck`, `cmd/dashcheck`) | **Implemented (Module 15)** | Loopback-only Prometheus/Grafana/`redis_exporter` Compose overlay, 4 provisioned dashboards, starter alerts, stdlib static+live PromQL validator. |
-| Profiling, Benchmarks, Hardening | **Planned (Modules 16–20)** | `pprof`, k6 tuning, multi-replica suite, production Compose hardening. |
+| Profiling, Benchmarks & Hot-Path Tuning (`internal/admin`, `test/bench`, `scripts/capture_profiles.sh`) | **Implemented (Module 16)** | Opt-in `/debug/pprof/` on admin listener (`seconds <= 60`, single-flight guard), `app.BuildHandler`, `proxyBufferPool`, lazy logger context, lock-free request IDs, precomputed `ClientHash`, allocation regression test, GC/runtime docs. |
+| k6 Stress Tests & Production Hardening | **Planned (Modules 17–20)** | Full k6 stress/chaos suite, multi-replica correctness suite, production Compose hardening. |

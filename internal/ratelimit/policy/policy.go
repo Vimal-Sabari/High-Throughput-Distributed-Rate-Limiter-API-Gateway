@@ -32,9 +32,10 @@ type Policy struct {
 
 // APIKeyEntry maps a SHA-256 API key digest to a policy ID and human-readable log label.
 type APIKeyEntry struct {
-	KeySHA256 [32]byte
-	PolicyID  string
-	Label     string
+	KeySHA256  [32]byte
+	PolicyID   string
+	Label      string
+	ClientHash string
 }
 
 // ParsePolicy converts a validated config.PolicyConfig into a typed Policy.
@@ -80,8 +81,9 @@ func ParseAPIKey(ak config.APIKeyConfig) (APIKeyEntry, error) {
 	var sum [32]byte
 	copy(sum[:], raw)
 	return APIKeyEntry{
-		KeySHA256: sum,
-		PolicyID:  ak.Policy,
-		Label:     ak.Label,
+		KeySHA256:  sum,
+		PolicyID:   ak.Policy,
+		Label:      ak.Label,
+		ClientHash: (ClientID{Type: ClientTypeKey, ID: ak.Label}).Hash(),
 	}, nil
 }

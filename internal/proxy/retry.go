@@ -196,12 +196,14 @@ func (t *RetryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			}
 		}
 
-		attCtx := WithAttempt(attemptReq.Context(), &AttemptState{
-			Instance:        curInst,
-			Permit:          curPermit,
-			FailureStatuses: pool.BreakerCfg.FailureStatuses,
-		})
-		attemptReq = attemptReq.WithContext(attCtx)
+		if attempt > 1 || (pool.BreakerCfg.FailureStatuses != nil && firstAtt.FailureStatuses == nil) {
+			attCtx := WithAttempt(attemptReq.Context(), &AttemptState{
+				Instance:        curInst,
+				Permit:          curPermit,
+				FailureStatuses: pool.BreakerCfg.FailureStatuses,
+			})
+			attemptReq = attemptReq.WithContext(attCtx)
+		}
 
 		resp, err := t.next.RoundTrip(attemptReq)
 

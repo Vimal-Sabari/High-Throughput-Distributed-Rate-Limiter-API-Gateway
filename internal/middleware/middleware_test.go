@@ -167,6 +167,53 @@ func TestRequestID(t *testing.T) {
 	}
 }
 
+func TestRequestIDConcurrentUniqueness(t *testing.T) {
+	const workers = 64
+	const perWorker = 1000
+
+	h := middleware.RequestID()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	idsCh := make(chan string, workers*perWorker)
+	done := make(chan struct{})
+	for g := 0; g < workers; g++ {
+		go func() {
+			for i := 0; i < perWorker; i++ {
+				rec := httptest.NewRecorder()
+				req := httptest.NewRequest(http.MethodGet, "/", nil)
+				h.ServeHTTP(rec, req)
+				idsCh <- rec.Header().Get(middleware.RequestIDHeader)
+			}
+			done <- struct{}{}
+		}()
+	}
+	for g := 0; g < workers; g++ {
+		<-done
+	}
+	close(idsCh)
+
+	seen := make(map[string]struct{}, workers*perWorker)
+	for id := range idsCh {
+		if len(id) != 32 {
+			t.Fatalf("generated id len = %d (%q), want 32", len(id), id)
+		}
+		for i := 0; i < len(id); i++ {
+			c := id[i]
+			if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+				t.Fatalf("generated id %q contains non-hex char %q", id, c)
+			}
+		}
+		if _, dup := seen[id]; dup {
+			t.Fatalf("duplicate generated request ID %q", id)
+		}
+		seen[id] = struct{}{}
+	}
+	if len(seen) != workers*perWorker {
+		t.Fatalf("unique IDs = %d, want %d", len(seen), workers*perWorker)
+	}
+}
+
 func TestAccessLogAndFlusher(t *testing.T) {
 	var logBuf bytes.Buffer
 	logger, err := logging.New(config.LogConfig{Level: "info", Format: "json"}, &logBuf)

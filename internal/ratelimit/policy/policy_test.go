@@ -50,6 +50,9 @@ func TestIdentifyClient(t *testing.T) {
 		if len(c.Hash) != 32 || strings.Contains(c.Hash, secret) {
 			t.Fatalf("unexpected ClientID hash: %q", c.Hash)
 		}
+		if entry.ClientHash == "" || c.Hash != entry.ClientHash || c.Hash != c.ClientID.Hash() {
+			t.Fatalf("ClientHash mismatch: got %q, entry %q, computed %q", c.Hash, entry.ClientHash, c.ClientID.Hash())
+		}
 	})
 
 	t.Run("unknown API key returns ErrInvalidAPIKey without IP fallback", func(t *testing.T) {

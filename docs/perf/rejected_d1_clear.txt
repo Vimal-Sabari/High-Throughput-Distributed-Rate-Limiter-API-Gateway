@@ -1,0 +1,53 @@
+env_go_version: go1.26.0
+env_goos: windows
+env_goarch: amd64
+env_num_cpu: 24
+env_gomaxprocs: 24
+env_cpu_model: 13th Gen Intel(R) Core(TM) i7-13700HX
+env_power_plan: Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+goos: windows
+goarch: amd64
+pkg: github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/test/bench
+cpu: 13th Gen Intel(R) Core(TM) i7-13700HX
+BenchmarkGatewaySynthetic/ProxyOnly-24         	  430664	      2648 ns/op	    7572 B/op	      84 allocs/op
+BenchmarkGatewaySynthetic/ProxyOnly-24         	   61010	     22112 ns/op	    7664 B/op	      84 allocs/op
+BenchmarkGatewaySynthetic/ProxyOnly-24         	   53260	     23337 ns/op	    7647 B/op	      84 allocs/op
+BenchmarkGatewaySynthetic/ProxyOnly-24         	   52470	     22724 ns/op	    7620 B/op	      84 allocs/op
+BenchmarkGatewaySynthetic/ProxyOnly-24         	   49322	     20920 ns/op	    7656 B/op	      84 allocs/op
+BenchmarkGatewaySynthetic/ProxyOnly-24         	   69480	     21373 ns/op	    7658 B/op	      84 allocs/op
+BenchmarkGatewaySynthetic/ProxyOnly-24         	   62244	     20692 ns/op	    7584 B/op	      84 allocs/op
+BenchmarkGatewaySynthetic/ProxyOnly-24         	   54038	     21122 ns/op	    7622 B/op	      84 allocs/op
+BenchmarkGatewaySynthetic/ProxyOnly-24         	   51709	     21112 ns/op	    7589 B/op	      84 allocs/op
+BenchmarkGatewaySynthetic/ProxyOnly-24         	   64443	     18664 ns/op	    7456 B/op	      84 allocs/op
+BenchmarkGatewaySynthetic/Full-24              	   39472	     27088 ns/op	    8335 B/op	      97 allocs/op
+BenchmarkGatewaySynthetic/Full-24              	   51054	     24716 ns/op	    8248 B/op	      97 allocs/op
+BenchmarkGatewaySynthetic/Full-24              	   51152	     24088 ns/op	    8253 B/op	      97 allocs/op
+BenchmarkGatewaySynthetic/Full-24              	   47706	     24330 ns/op	    8266 B/op	      97 allocs/op
+BenchmarkGatewaySynthetic/Full-24              	  463311	      2482 ns/op	    8073 B/op	      97 allocs/op
+BenchmarkGatewaySynthetic/Full-24              	  346842	      3898 ns/op	    8097 B/op	      97 allocs/op
+BenchmarkGatewaySynthetic/Full-24              	   53701	     23058 ns/op	    8245 B/op	      97 allocs/op
+BenchmarkGatewaySynthetic/Full-24              	   47487	     28394 ns/op	    8325 B/op	      97 allocs/op
+BenchmarkGatewaySynthetic/Full-24              	   54078	     24970 ns/op	    8234 B/op	      97 allocs/op
+BenchmarkGatewaySynthetic/Full-24              	   37123	     27016 ns/op	    8216 B/op	      97 allocs/op
+BenchmarkGatewayLoopback/ProxyOnly-24          	    4959	    247664 ns/op	   22279 B/op	     229 allocs/op
+BenchmarkGatewayLoopback/ProxyOnly-24          	    5536	    244462 ns/op	   21946 B/op	     228 allocs/op
+BenchmarkGatewayLoopback/ProxyOnly-24          	    5818	    228746 ns/op	   21773 B/op	     228 allocs/op
+BenchmarkGatewayLoopback/ProxyOnly-24          	    4470	    228276 ns/op	   21923 B/op	     228 allocs/op
+BenchmarkGatewayLoopback/ProxyOnly-24          	    5066	    241698 ns/op	   21784 B/op	     229 allocs/op
+BenchmarkGatewayLoopback/ProxyOnly-24          	    4765	    289385 ns/op	   21657 B/op	     228 allocs/op
+BenchmarkGatewayLoopback/ProxyOnly-24          	    5934	    221323 ns/op	   21585 B/op	     228 allocs/op
+BenchmarkGatewayLoopback/ProxyOnly-24          	    5558	    221720 ns/op	   21611 B/op	     228 allocs/op
+BenchmarkGatewayLoopback/ProxyOnly-24          	    5710	    228290 ns/op	   22054 B/op	     228 allocs/op
+BenchmarkGatewayLoopback/ProxyOnly-24          	    5612	    231349 ns/op	   21601 B/op	     228 allocs/op
+BenchmarkGatewayLoopback/Full-24               	    5198	    241328 ns/op	   22503 B/op	     254 allocs/op
+BenchmarkGatewayLoopback/Full-24               	    6026	    233745 ns/op	   21994 B/op	     254 allocs/op
+BenchmarkGatewayLoopback/Full-24               	    5955	    207026 ns/op	   21719 B/op	     254 allocs/op
+BenchmarkGatewayLoopback/Full-24               	    5155	    223267 ns/op	   21856 B/op	     253 allocs/op
+BenchmarkGatewayLoopback/Full-24               	    5778	    190611 ns/op	   21827 B/op	     253 allocs/op
+BenchmarkGatewayLoopback/Full-24               	    5690	    207605 ns/op	   21836 B/op	     254 allocs/op
+BenchmarkGatewayLoopback/Full-24               	    5623	    189985 ns/op	   21871 B/op	     254 allocs/op
+BenchmarkGatewayLoopback/Full-24               	    6776	    208424 ns/op	   21824 B/op	     253 allocs/op
+BenchmarkGatewayLoopback/Full-24               	    4567	    237101 ns/op	   21988 B/op	     254 allocs/op
+BenchmarkGatewayLoopback/Full-24               	    5538	    207210 ns/op	   21858 B/op	     253 allocs/op
+PASS
+ok  	github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/test/bench	87.611s

@@ -1,0 +1,67 @@
+env_go_version: go1.26.0
+env_goos: windows
+env_goarch: amd64
+env_num_cpu: 24
+env_gomaxprocs: 24
+env_cpu_model: 13th Gen Intel(R) Core(TM) i7-13700HX
+env_power_plan: Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+goos: windows
+goarch: amd64
+pkg: github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/test/bench
+cpu: 13th Gen Intel(R) Core(TM) i7-13700HX
+                                    │ docs/perf/baseline/bench.txt │           docs/perf/after.txt           │
+                                    │            sec/op            │     sec/op      vs base                 │
+GatewaySynthetic/ProxyOnly-24                         10.21µ ± 12%    11.78µ ±  42%   +15.37% (p=0.035 n=10)
+GatewaySynthetic/Policy_HotKey-24                     10.09µ ±  3%    18.56µ ±  36%   +83.93% (p=0.000 n=10)
+GatewaySynthetic/Policy_10kKeys-24                    8.145µ ±  3%   17.476µ ±  17%  +114.55% (p=0.000 n=10)
+GatewaySynthetic/Metrics-24                           13.18µ ± 11%    13.65µ ±   6%         ~ (p=0.143 n=10)
+GatewaySynthetic/AccessLog-24                         12.31µ ±  7%    19.34µ ±  21%   +57.14% (p=0.000 n=10)
+GatewaySynthetic/BreakerAndRetry-24                   10.45µ ±  4%    12.63µ ±  17%   +20.88% (p=0.000 n=10)
+GatewaySynthetic/Full-24                              9.009µ ±  3%   27.576µ ±  15%  +206.09% (p=0.000 n=10)
+GatewayLoopback/Direct-24                             10.78µ ±  2%    89.58µ ±  88%  +731.31% (p=0.029 n=10)
+GatewayLoopback/ProxyOnly-24                          38.56µ ±  2%   205.48µ ±  90%  +432.90% (p=0.023 n=10)
+GatewayLoopback/Policy_HotKey-24                      38.95µ ±  2%   214.68µ ±  10%  +451.15% (p=0.000 n=10)
+GatewayLoopback/Policy_10kKeys-24                     26.13µ ±  1%   193.49µ ±  67%  +640.63% (p=0.000 n=10)
+GatewayLoopback/Metrics-24                            37.90µ ±  4%    26.69µ ± 909%         ~ (p=0.481 n=10)
+GatewayLoopback/AccessLog-24                          40.24µ ±  4%    20.45µ ±   2%   -49.19% (p=0.000 n=10)
+GatewayLoopback/BreakerAndRetry-24                    38.48µ ±  3%    19.97µ ±   2%   -48.10% (p=0.000 n=10)
+GatewayLoopback/Full-24                               28.09µ ±  1%   196.41µ ±  89%         ~ (p=0.143 n=10)
+geomean                                               18.34µ          38.37µ         +109.21%
+
+                                    │ docs/perf/baseline/bench.txt │         docs/perf/after.txt          │
+                                    │             B/op             │     B/op      vs base                │
+GatewaySynthetic/ProxyOnly-24                        39.122Ki ± 0%   6.288Ki ± 1%  -83.93% (p=0.000 n=10)
+GatewaySynthetic/Policy_HotKey-24                    39.331Ki ± 0%   6.382Ki ± 1%  -83.77% (p=0.000 n=10)
+GatewaySynthetic/Policy_10kKeys-24                   39.264Ki ± 0%   6.300Ki ± 0%  -83.96% (p=0.000 n=10)
+GatewaySynthetic/Metrics-24                          39.126Ki ± 0%   6.256Ki ± 1%  -84.01% (p=0.000 n=10)
+GatewaySynthetic/AccessLog-24                        39.538Ki ± 0%   6.578Ki ± 1%  -83.36% (p=0.000 n=10)
+GatewaySynthetic/BreakerAndRetry-24                  39.093Ki ± 0%   6.232Ki ± 1%  -84.06% (p=0.000 n=10)
+GatewaySynthetic/Full-24                             39.885Ki ± 0%   6.872Ki ± 1%  -82.77% (p=0.000 n=10)
+GatewayLoopback/Direct-24                             6.538Ki ± 0%   6.667Ki ± 1%   +1.99% (p=0.000 n=10)
+GatewayLoopback/ProxyOnly-24                          53.03Ki ± 0%   20.23Ki ± 3%  -61.85% (p=0.000 n=10)
+GatewayLoopback/Policy_HotKey-24                      53.80Ki ± 0%   21.12Ki ± 2%  -60.74% (p=0.000 n=10)
+GatewayLoopback/Policy_10kKeys-24                     51.87Ki ± 0%   19.50Ki ± 1%  -62.41% (p=0.000 n=10)
+GatewayLoopback/Metrics-24                            52.78Ki ± 0%   19.55Ki ± 4%  -62.96% (p=0.000 n=10)
+GatewayLoopback/AccessLog-24                          53.46Ki ± 0%   20.11Ki ± 2%  -62.39% (p=0.000 n=10)
+GatewayLoopback/BreakerAndRetry-24                    52.91Ki ± 0%   19.84Ki ± 1%  -62.49% (p=0.000 n=10)
+GatewayLoopback/Full-24                               52.57Ki ± 0%   20.06Ki ± 2%  -61.83% (p=0.000 n=10)
+geomean                                               40.08Ki        10.94Ki       -72.69%
+
+                                    │ docs/perf/baseline/bench.txt │        docs/perf/after.txt         │
+                                    │          allocs/op           │ allocs/op   vs base                │
+GatewaySynthetic/ProxyOnly-24                           84.00 ± 0%   69.00 ± 0%  -17.86% (p=0.000 n=10)
+GatewaySynthetic/Policy_HotKey-24                       96.00 ± 0%   77.00 ± 0%  -19.79% (p=0.000 n=10)
+GatewaySynthetic/Policy_10kKeys-24                      96.00 ± 0%   77.00 ± 0%  -19.79% (p=0.000 n=10)
+GatewaySynthetic/Metrics-24                             84.00 ± 0%   69.00 ± 0%  -17.86% (p=0.000 n=10)
+GatewaySynthetic/AccessLog-24                           86.00 ± 0%   70.00 ± 0%  -18.60% (p=0.000 n=10)
+GatewaySynthetic/BreakerAndRetry-24                     84.00 ± 0%   69.00 ± 0%  -17.86% (p=0.000 n=10)
+GatewaySynthetic/Full-24                                97.00 ± 0%   78.00 ± 0%  -19.59% (p=0.000 n=10)
+GatewayLoopback/Direct-24                               73.00 ± 0%   73.00 ± 1%        ~ (p=0.474 n=10)
+GatewayLoopback/ProxyOnly-24                            230.0 ± 0%   213.0 ± 0%   -7.39% (p=0.000 n=10)
+GatewayLoopback/Policy_HotKey-24                        252.0 ± 0%   231.0 ± 0%   -8.33% (p=0.000 n=10)
+GatewayLoopback/Policy_10kKeys-24                       249.5 ± 0%   231.0 ± 0%   -7.41% (p=0.000 n=10)
+GatewayLoopback/Metrics-24                              230.0 ± 0%   213.0 ± 0%   -7.39% (p=0.000 n=10)
+GatewayLoopback/AccessLog-24                            234.0 ± 0%   214.5 ± 0%   -8.33% (p=0.000 n=10)
+GatewayLoopback/BreakerAndRetry-24                      230.0 ± 0%   213.0 ± 0%   -7.39% (p=0.000 n=10)
+GatewayLoopback/Full-24                                 251.5 ± 0%   233.5 ± 1%   -7.16% (p=0.000 n=10)
+geomean                                                 139.6        122.1       -12.55%

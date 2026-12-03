@@ -101,20 +101,20 @@ func (t *AttemptTimeoutTransport) RoundTrip(req *http.Request) (*http.Response, 
 	}
 	resp.Body = &cancelOnCloseBody{
 		ReadCloser: resp.Body,
-		cancel:     func() { cancelAttempt(nil) },
+		cancel:     cancelAttempt,
 	}
 	return resp, nil
 }
 
 type cancelOnCloseBody struct {
 	io.ReadCloser
-	cancel func()
+	cancel context.CancelCauseFunc
 }
 
 func (b *cancelOnCloseBody) Close() error {
 	err := b.ReadCloser.Close()
 	if b.cancel != nil {
-		b.cancel()
+		b.cancel(nil)
 	}
 	return err
 }

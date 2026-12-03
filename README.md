@@ -2,7 +2,7 @@
 
 A Go-based distributed API gateway and rate limiter designed to enforce consistent per-client traffic policies across multiple gateway replicas backed by Redis, with explicit failure-handling semantics, circuit breaking, load shedding, and observability.
 
-> **Current status (Module 15):** Structured access-log enrichment, request-ID logger context propagation (`logging.FromContext`), volume control (`GATEWAY_ACCESS_LOG_*`) with `gateway_access_log_suppressed_total`, loopback-only Prometheus/Grafana/`redis_exporter` Compose observability overlay, 4 provisioned Grafana dashboards, starter alert rules (`OPERATIONS.md`), and `cmd/dashcheck` static+live validator are implemented. `pprof` profiling and k6/multi-replica tuning remain planned.
+> **Current status (Module 16):** Opt-in `pprof` profiling on the isolated admin listener (`GATEWAY_PPROF_*`), full-chain synthetic/loopback benchmark harness (`test/bench`), hot-path optimizations (`BufferPool`, lazy request-ID logger, lock-free SplitMix64 request IDs, precomputed API-key `ClientHash` + canonical header lookups, clean-path URL reuse & single-pass `AttemptState`), GC/runtime analysis, allocation regression guard (`TestGatewayFullAllocsPerRun`), and Module 15 dashboards/alerts/logging are implemented. Full k6 load/chaos scenarios and production Docker hardening remain planned (Modules 17–20).
 
 ## Prerequisites
 
@@ -78,10 +78,12 @@ Localhost URLs: Grafana `http://127.0.0.1:3000`, Prometheus `http://127.0.0.1:90
 ### Test & Verify
 
 ```sh
-make test   # go test -count=1 ./...
-make race   # go test -race -count=1 ./...
-make vet    # go vet ./...
-make fmt    # fails if any Go file needs gofmt
+make test          # go test -count=1 ./... (includes TestGatewayFullAllocsPerRun)
+make race          # go test -race -count=1 ./...
+make vet           # go vet ./...
+make fmt           # fails if any Go file needs gofmt
+make bench-tools   # installs pinned benchstat tool cleanly outside go.mod
+make bench         # runs -count=10 full gateway benchmarks with -benchmem
 ```
 
 ## Routes & Policy File Schema
@@ -169,7 +171,10 @@ See [configs/gateway.example.json](configs/gateway.example.json) for a full exam
 | `GATEWAY_LIMITER_BACKEND` | `local` | `local` or `redis` | Rate-limiter backend (`redis` requires `GATEWAY_REDIS_ADDR`). |
 | `GATEWAY_INSTANCE_ID` | OS hostname (`"unknown"` fallback) | Matches `^[A-Za-z0-9._-]{1,64}$` | Instance identifier attached as `"instance"` to every app log line. |
 | `GATEWAY_LISTEN_ADDR` | `:8080` | `host:port` (numeric port `0`–`65535`) | HTTP server bind address. |
-| `GATEWAY_ADMIN_ADDR` | `127.0.0.1:9102` | `host:port` (empty disables metrics/admin; cannot conflict with `GATEWAY_LISTEN_ADDR`) | Unauthenticated admin listener serving `/metrics` and `/healthz`. |
+| `GATEWAY_ADMIN_ADDR` | `127.0.0.1:9102` | `host:port` (empty disables metrics/admin; cannot conflict with `GATEWAY_LISTEN_ADDR`) | Unauthenticated admin listener serving `/metrics`, `/healthz`, and opt-in `/debug/pprof/`. |
+| `GATEWAY_PPROF_ENABLED` | `false` | `true` or `false` (requires non-empty `GATEWAY_ADMIN_ADDR`) | Mounts `/debug/pprof/` on admin listener (`seconds <= 60`, max 1 concurrent capture, raises `WriteTimeout` to `75s`). |
+| `GATEWAY_PPROF_MUTEX_FRACTION` | `0` | Integer `>= 0` | Sets `runtime.SetMutexProfileFraction` (`0` disables mutex contention sampling). |
+| `GATEWAY_PPROF_BLOCK_RATE` | `0` | Integer `>= 0` | Sets `runtime.SetBlockProfileRate` in nanoseconds (`0` disables blocking profile sampling). |
 | `GATEWAY_SHUTDOWN_TIMEOUT` | `15s` | Go duration `> 0` | Graceful drain deadline before forcing `Close()`. |
 | `GATEWAY_READ_HEADER_TIMEOUT` | `5s` | Go duration `> 0` | Max time to read client request headers. |
 | `GATEWAY_READ_TIMEOUT` | `30s` | Go duration `> 0` | Max time to read the entire client request (headers + body). |
@@ -226,6 +231,8 @@ See [configs/gateway.example.json](configs/gateway.example.json) for a full exam
 - [docs/METRICS.md](docs/METRICS.md): Prometheus metrics catalog, label cardinality policy, admin endpoint bounds, and histogram buckets.
 - [docs/LOGGING.md](docs/LOGGING.md): Access-log JSON schema, volume control, correlation (`logging.FromContext`), redaction, and sample outputs.
 - [docs/OPERATIONS.md](docs/OPERATIONS.md): Alert playbooks, dashboard guide, latency caveats, and observability stack commands.
+- [docs/PROFILING.md](docs/PROFILING.md): Isolated `pprof` workflow, `scripts/capture_profiles.sh`, `gctrace` reading, `GOGC`/`GOMEMLIMIT` measurements, and Go 1.26 `GOMAXPROCS`.
+- [docs/BENCHMARKS.md](docs/BENCHMARKS.md): Full-chain benchmark methodology, interleaved `benchstat` before/after comparison, top allocation sites, and environment caveats.
 - [ARCHITECTURE.md](ARCHITECTURE.md): Request lifecycle, security choices, and limitations.
 - [DEVELOPMENT.md](DEVELOPMENT.md): Contributor workflow and coding standards.
 - [docs/PROGRESS.md](docs/PROGRESS.md): Module-by-module implementation tracker.

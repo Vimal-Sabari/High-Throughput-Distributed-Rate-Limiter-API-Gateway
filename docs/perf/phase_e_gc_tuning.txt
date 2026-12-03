@@ -1,0 +1,35 @@
+CONFIG=GOGC=100, GOMEMLIMIT=unset | mean_ns=151117 | max_ns=272739 | req_s=6617 | peak_rss_MiB=74.5 | avg_live_MB=10.8 | gc_count=528 | gc_per_s=23.63 | max_stw_ms=106.51 | wall_s=22.46
+BenchmarkGatewayLoopback/Full-24         	   69219	    156663 ns/op	   20524 B/op	     232 allocs/op
+BenchmarkGatewayLoopback/Full-24         	   12217	    272739 ns/op	   20292 B/op	     233 allocs/op
+BenchmarkGatewayLoopback/Full-24         	   98654	     23950 ns/op	   19888 B/op	     232 allocs/op
+---
+CONFIG=GOGC=200, GOMEMLIMIT=unset | mean_ns=178539 | max_ns=263367 | req_s=5601 | peak_rss_MiB=80.2 | avg_live_MB=9.6 | gc_count=312 | gc_per_s=12.43 | max_stw_ms=11 | wall_s=26.99
+BenchmarkGatewayLoopback/Full-24         	  128905	    100790 ns/op	   19703 B/op	     231 allocs/op
+BenchmarkGatewayLoopback/Full-24         	    9651	    263367 ns/op	   19918 B/op	     232 allocs/op
+BenchmarkGatewayLoopback/Full-24         	   12810	    171461 ns/op	   19785 B/op	     232 allocs/op
+---
+CONFIG=GOGC=400, GOMEMLIMIT=unset | mean_ns=131994 | max_ns=179539 | req_s=7576 | peak_rss_MiB=182.6 | avg_live_MB=10.7 | gc_count=72 | gc_per_s=5.27 | max_stw_ms=154 | wall_s=15.5
+BenchmarkGatewayLoopback/Full-24         	   77076	     60260 ns/op	   19494 B/op	     231 allocs/op
+BenchmarkGatewayLoopback/Full-24         	   17076	    156184 ns/op	   19530 B/op	     232 allocs/op
+BenchmarkGatewayLoopback/Full-24         	   14318	    179539 ns/op	   19558 B/op	     232 allocs/op
+---
+CONFIG=GOGC=100, GOMEMLIMIT=16MiB | mean_ns=4509755 | max_ns=5594888 | req_s=222 | peak_rss_MiB=36.6 | avg_live_MB=8 | gc_count=1778 | gc_per_s=86.22 | max_stw_ms=2.4 | wall_s=20.73
+BenchmarkGatewayLoopback/Full-24         	     883	   5594888 ns/op	   68784 B/op	     279 allocs/op
+BenchmarkGatewayLoopback/Full-24         	     583	   3510831 ns/op	   53937 B/op	     268 allocs/op
+BenchmarkGatewayLoopback/Full-24         	    1422	   4423547 ns/op	   63589 B/op	     272 allocs/op
+---
+CONFIG=GOGC=400, GOMEMLIMIT=32MiB | mean_ns=1651770 | max_ns=1707273 | req_s=605 | peak_rss_MiB=41.5 | avg_live_MB=7.9 | gc_count=4355 | gc_per_s=143.85 | max_stw_ms=113 | wall_s=32.15
+BenchmarkGatewayLoopback/Full-24         	   14113	   1597110 ns/op	   53446 B/op	     262 allocs/op
+BenchmarkGatewayLoopback/Full-24         	    1392	   1707273 ns/op	   66281 B/op	     275 allocs/op
+BenchmarkGatewayLoopback/Full-24         	    1297	   1650926 ns/op	   64948 B/op	     275 allocs/op
+---
+CONFIG=GOGC=100, GOMEMLIMIT=128MiB | mean_ns=235686 | max_ns=394663 | req_s=4243 | peak_rss_MiB=59 | avg_live_MB=9 | gc_count=559 | gc_per_s=42.95 | max_stw_ms=9.4 | wall_s=13.39
+BenchmarkGatewayLoopback/Full-24         	   92566	     30743 ns/op	   20442 B/op	     232 allocs/op
+BenchmarkGatewayLoopback/Full-24         	    7029	    394663 ns/op	   20434 B/op	     234 allocs/op
+BenchmarkGatewayLoopback/Full-24         	   10000	    281653 ns/op	   20364 B/op	     233 allocs/op
+---
+CONFIG=GOGC=400, GOMEMLIMIT=128MiB | mean_ns=246233 | max_ns=290984 | req_s=4061 | peak_rss_MiB=133.4 | avg_live_MB=10.2 | gc_count=87 | gc_per_s=2.78 | max_stw_ms=111 | wall_s=34.03
+BenchmarkGatewayLoopback/Full-24         	  112062	    172931 ns/op	   19455 B/op	     231 allocs/op
+BenchmarkGatewayLoopback/Full-24         	   13129	    274783 ns/op	   19586 B/op	     232 allocs/op
+BenchmarkGatewayLoopback/Full-24         	    9574	    290984 ns/op	   19642 B/op	     232 allocs/op
+---

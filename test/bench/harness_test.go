@@ -99,8 +99,8 @@ func buildPrecomputedAPIKeys(n int) ([]string, []config.APIKeyConfig) {
 	return raw, entries
 }
 
-func writeVariantRoutes(b *testing.B, backendURL string, v benchVariant) string {
-	b.Helper()
+func writeVariantRoutes(tb testing.TB, backendURL string, v benchVariant) string {
+	tb.Helper()
 
 	boolPtr := func(val bool) *bool { return &val }
 	intPtr := func(val int) *int { return &val }
@@ -153,17 +153,17 @@ func writeVariantRoutes(b *testing.B, backendURL string, v benchVariant) string 
 
 	data, err := json.Marshal(rc)
 	if err != nil {
-		b.Fatalf("marshal routes: %v", err)
+		tb.Fatalf("marshal routes: %v", err)
 	}
-	path := filepath.Join(b.TempDir(), "routes.json")
+	path := filepath.Join(tb.TempDir(), "routes.json")
 	if err := os.WriteFile(path, data, 0o600); err != nil {
-		b.Fatalf("write routes: %v", err)
+		tb.Fatalf("write routes: %v", err)
 	}
 	return path
 }
 
-func buildBenchConfig(b *testing.B, routesPath string, v benchVariant) config.Config {
-	b.Helper()
+func buildBenchConfig(tb testing.TB, routesPath string, v benchVariant) config.Config {
+	tb.Helper()
 
 	logMode := config.AccessLogModeOff
 	if v.enableLog {

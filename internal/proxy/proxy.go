@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/logging"
@@ -66,6 +67,7 @@ func New(requestTimeout time.Duration, transport http.RoundTripper, logger *slog
 
 	rp := &httputil.ReverseProxy{
 		Transport:    retryRT,
+		BufferPool:   newProxyBufferPool(),
 		ErrorHandler: errHandler,
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			inst, ok := upstream.InstanceFromContext(pr.In.Context())
@@ -200,6 +202,39 @@ func ceilSeconds(d time.Duration) int64 {
 		return 0
 	}
 	return int64((d + time.Second - 1) / time.Second)
+}
+
+const proxyCopyBufferSize = 32 * 1024
+
+// proxyBufferPool reuses 32 KiB copy buffers for httputil.ReverseProxy so hot-path
+// responses avoid per-request mallocgcLarge / mheap span lock contention.
+type proxyBufferPool struct {
+	pool sync.Pool
+}
+
+func newProxyBufferPool() *proxyBufferPool {
+	return &proxyBufferPool{
+		pool: sync.Pool{
+			New: func() any {
+				return make([]byte, proxyCopyBufferSize)
+			},
+		},
+	}
+}
+
+func (p *proxyBufferPool) Get() []byte {
+	b := p.pool.Get().([]byte)
+	if cap(b) < proxyCopyBufferSize {
+		return make([]byte, proxyCopyBufferSize)
+	}
+	return b[:proxyCopyBufferSize]
+}
+
+func (p *proxyBufferPool) Put(b []byte) {
+	if cap(b) < proxyCopyBufferSize {
+		return
+	}
+	p.pool.Put(b[:cap(b)])
 }
 
 func bufferBoundedBody(r *http.Request, limit int64) (*http.Request, []byte, bool) {

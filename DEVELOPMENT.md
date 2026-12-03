@@ -101,3 +101,15 @@ make compose-down
   - `grafana/grafana:11.4.0` (pinned `11.4.0` release).
   - `oliver006/redis_exporter:v1.61.0` (pinned `v1.61.0` release).
 - **Local Verification Caveat on Windows Host:** During Module 15 implementation, Docker Desktop daemon was not running on the development host (`open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified`), so container pulls, `promtool check rules`, and live `make obs-up` / `make dashcheck-live` execution were not run here; static validation (`go test -race ./...` and `go run ./cmd/dashcheck`) verified all JSON schemas, PromQL metric/label identifiers, alert anchors, and mock Prometheus live evaluation. Run `make obs-up` and `make dashcheck-live` once Docker Desktop / Docker Engine is running.
+
+## Profiling & Benchmark Tooling (Module 16)
+
+- **Pinned `benchstat` CLI (not in `go.mod`):** Installed as a standalone Go tool via `make bench-tools`:
+  - `golang.org/x/perf/cmd/benchstat@v0.0.0-20261117185222-4febdb082b2c`
+- **Benchmark & Allocation Guard Workflow:**
+  - `make bench`: Runs `go test -run=^$ -bench=. -benchmem -count=10 ./test/bench/...`.
+  - `make bench-save`: Saves a baseline capture under `docs/perf/baseline/bench.txt`.
+  - `make bench-compare`: Compares `docs/perf/baseline/bench.txt` against `docs/perf/after.txt` via `benchstat`.
+  - `go test -v ./test/bench`: Runs `TestGatewayFullAllocsPerRun` (`testing.AllocsPerRun` regression guard on synthetic `Full`).
+- **Runtime `GOMAXPROCS` Policy:** Go `1.26.0` enables `containermaxprocs=1` and `updatemaxprocs=1` by default (`go doc runtime.GOMAXPROCS`), automatically bounding `GOMAXPROCS` to Linux cgroup CPU quotas without adding a third-party `automaxprocs` dependency.
+- **Module 16 Host Caveats:** Benchmarks ran on a `13th Gen Intel(R) Core(TM) i7-13700HX` (`24` CPUs, Windows `Balanced` power plan) without a local Redis server (`Full_Redis` skipped) or Graphviz `dot` (`go tool pprof -top` / Web UI used instead of SVG export); see [docs/BENCHMARKS.md](docs/BENCHMARKS.md) and [docs/perf/OPTIMIZATION_LOG.md](docs/perf/OPTIMIZATION_LOG.md) for interleaved A/B methodology and raw results.

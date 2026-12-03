@@ -58,6 +58,21 @@ func TestContextHelpers(t *testing.T) {
 	if otherBuf.Len() != 0 {
 		t.Fatalf("expected context logger to override fallback, fallback got %q", otherBuf.String())
 	}
+
+	// Verify lazy context attaches request_id + base attributes only when FromContext runs.
+	buf.Reset()
+	lazyCtx := logging.NewLazyContext(context.Background(), base, "lazy-req-456")
+	if !logging.HasContext(lazyCtx) {
+		t.Fatal("expected HasContext=true after NewLazyContext")
+	}
+	logging.FromContext(lazyCtx, other).Warn("lazy-scoped")
+	entry = nil
+	if err := json.Unmarshal(bytes.TrimSpace(buf.Bytes()), &entry); err != nil {
+		t.Fatalf("invalid json from lazy context: %v", err)
+	}
+	if entry["instance"] != "gw-1" || entry["request_id"] != "lazy-req-456" {
+		t.Fatalf("expected instance=gw-1 and request_id=lazy-req-456, got %v", entry)
+	}
 }
 
 func TestCleanAndTruncatePath(t *testing.T) {

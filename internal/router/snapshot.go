@@ -311,12 +311,13 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		info.SetRoutePool(m.RouteID, poolName)
 	}
 
-	urlCopy := *r.URL
-	urlCopy.Path = m.CleanedPath
-	urlCopy.RawPath = ""
-
 	r2 := r.WithContext(WithMatch(r.Context(), m))
-	r2.URL = &urlCopy
+	if m.CleanedPath != r.URL.Path || r.URL.RawPath != "" {
+		urlCopy := *r.URL
+		urlCopy.Path = m.CleanedPath
+		urlCopy.RawPath = ""
+		r2.URL = &urlCopy
+	}
 
 	rt.next.ServeHTTP(w, r2)
 }

@@ -70,12 +70,12 @@ func RateLimitWithObserver(lookup RouteLookupFunc, trustedProxies []netip.Prefix
 			}
 
 			reqID := RequestIDFromContext(r.Context())
-			reqLogger := logging.FromContext(r.Context(), logger)
 			info := reqinfo.FromContext(r.Context())
 			rlStart := nowFn()
 
 			client, shouldLimit, err := policy.Identify(r, rpc.DefaultPolicy, rpc.Registry.APIKeys(), trustedProxies)
 			if err != nil {
+				reqLogger := logging.FromContext(r.Context(), logger)
 				if errors.Is(err, policy.ErrInvalidAPIKey) {
 					info.SetRateLimit("none", "key", "", "unauthorized", "none")
 					info.SetOutcome(reqinfo.OutcomeUnauthorized)
@@ -111,7 +111,7 @@ func RateLimitWithObserver(lookup RouteLookupFunc, trustedProxies []netip.Prefix
 				info.SetRateLimit(client.PolicyID, client.ClientID.Type, client.Label, "error", "none")
 				info.SetOutcome(reqinfo.OutcomeLimiterUnavailable)
 				obs.ObserveRateLimit(client.PolicyID, "error", "none", nowFn().Sub(rlStart))
-				reqLogger.ErrorContext(
+				logging.FromContext(r.Context(), logger).ErrorContext(
 					r.Context(),
 					"rate limit policy missing from registry",
 					slog.String("route_id", rpc.RouteID),
@@ -123,6 +123,7 @@ func RateLimitWithObserver(lookup RouteLookupFunc, trustedProxies []netip.Prefix
 
 			dec, err := lim.Allow(r.Context(), client.Hash)
 			if err != nil {
+				reqLogger := logging.FromContext(r.Context(), logger)
 				if errors.Is(err, context.Canceled) || redisstore.IsKind(err, redisstore.KindCanceled) {
 					info.SetRateLimit(client.PolicyID, client.ClientID.Type, client.Label, "error", "none")
 					info.SetOutcome(reqinfo.OutcomeClientCanceled)
@@ -167,9 +168,10 @@ func RateLimitWithObserver(lookup RouteLookupFunc, trustedProxies []netip.Prefix
 			// fail_open decisions omit them so clients do not mistake a per-replica budget for
 			// the shared global quota.
 			if dec.Source == ratelimit.SourceRedis || dec.Source == "" {
-				w.Header().Set("RateLimit-Limit", strconv.Itoa(dec.Limit))
-				w.Header().Set("RateLimit-Remaining", strconv.Itoa(dec.Remaining))
-				w.Header().Set("RateLimit-Reset", strconv.FormatInt(ceilSeconds(dec.ResetAfter), 10))
+				hdr := w.Header()
+				hdr["Ratelimit-Limit"] = []string{strconv.Itoa(dec.Limit)}
+				hdr["Ratelimit-Remaining"] = []string{strconv.Itoa(dec.Remaining)}
+				hdr["Ratelimit-Reset"] = []string{strconv.FormatInt(ceilSeconds(dec.ResetAfter), 10)}
 			}
 
 			if !dec.Allowed {

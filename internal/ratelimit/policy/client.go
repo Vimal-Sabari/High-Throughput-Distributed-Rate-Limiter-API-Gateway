@@ -6,9 +6,12 @@ import (
 	"errors"
 	"net/http"
 	"net/netip"
+	"net/textproto"
 
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/clientip"
 )
+
+var canonicalAPIKeyHeader = textproto.CanonicalMIMEHeaderKey(APIKeyHeader)
 
 const (
 	// APIKeyHeader is the HTTP header used for API key authentication.
@@ -63,7 +66,7 @@ func Identify(
 	apiKeys map[[32]byte]APIKeyEntry,
 	trustedProxies []netip.Prefix,
 ) (IdentifiedClient, bool, error) {
-	if vals := r.Header.Values(APIKeyHeader); len(vals) > 0 {
+	if vals := r.Header[canonicalAPIKeyHeader]; len(vals) > 0 {
 		if len(vals) > 1 {
 			return IdentifiedClient{}, false, ErrInvalidAPIKey
 		}
@@ -72,16 +75,22 @@ func Identify(
 			return IdentifiedClient{}, false, ErrInvalidAPIKey
 		}
 
-		sum := sha256.Sum256([]byte(rawKey))
+		var keyBuf [MaxAPIKeyBytes]byte
+		n := copy(keyBuf[:], rawKey)
+		sum := sha256.Sum256(keyBuf[:n])
 		entry, ok := apiKeys[sum]
 		if !ok {
 			return IdentifiedClient{}, false, ErrInvalidAPIKey
 		}
 
 		cid := ClientID{Type: ClientTypeKey, ID: entry.Label}
+		hash := entry.ClientHash
+		if hash == "" {
+			hash = cid.Hash()
+		}
 		return IdentifiedClient{
 			ClientID: cid,
-			Hash:     cid.Hash(),
+			Hash:     hash,
 			PolicyID: entry.PolicyID,
 			Label:    entry.Label,
 		}, true, nil
