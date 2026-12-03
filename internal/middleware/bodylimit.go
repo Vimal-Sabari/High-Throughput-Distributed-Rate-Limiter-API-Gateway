@@ -4,6 +4,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/reqinfo"
 )
 
 // BodyLimit enforces a maximum incoming request body size of maxBytes.
@@ -32,6 +34,7 @@ func BodyLimit(maxBytes int64, logger *slog.Logger) func(http.Handler) http.Hand
 					slog.Int64("content_length", r.ContentLength),
 					slog.Int64("max_bytes", maxBytes),
 				)
+				reqinfo.FromContext(r.Context()).SetOutcome(reqinfo.OutcomeRequestTooLarge)
 				writeJSONError(w, http.StatusRequestEntityTooLarge, "request_too_large", reqID)
 				return
 			}

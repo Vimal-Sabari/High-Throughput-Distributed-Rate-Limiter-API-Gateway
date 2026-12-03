@@ -114,6 +114,7 @@ func TestIntegrationBackpressureE2E(t *testing.T) {
 	if err != nil {
 		t.Fatalf("config.Load error: %v", err)
 	}
+	cfg.AdminAddr = ""
 
 	a, err := app.New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
@@ -313,6 +314,7 @@ func TestIntegrationBulkheadIsolationAndQueueBehavior(t *testing.T) {
 	if err != nil {
 		t.Fatalf("config.Load error: %v", err)
 	}
+	cfg.AdminAddr = ""
 	a, err := app.New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatalf("app.New error: %v", err)

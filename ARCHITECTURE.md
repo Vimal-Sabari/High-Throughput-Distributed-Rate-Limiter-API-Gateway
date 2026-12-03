@@ -1,25 +1,35 @@
 # Architecture
 
-This document describes the architecture of the High-Throughput Distributed Rate Limiter & API Gateway as of **Module 13**. Gateway replicas enforce TCP connection caps, body/header bounds, global & per-pool overload concurrency shedding, local or Redis distributed rate limiting with outage fallback modes (`fail_closed`, `fail_open`, `bounded_local`, `lease`), per-instance circuit breakers, budgeted retries, and route/header timeouts; Prometheus metrics and adaptive load calibration remain **planned**.
+This document describes the architecture of the High-Throughput Distributed Rate Limiter & API Gateway as of **Module 14**. Gateway replicas enforce TCP connection caps, body/header bounds, global & per-pool overload concurrency shedding, local or Redis distributed rate limiting with outage fallback modes (`fail_closed`, `fail_open`, `bounded_local`, `lease`), per-instance circuit breakers, budgeted retries, route/header timeouts, and isolated Prometheus metrics exposed on a dedicated admin listener; Grafana dashboards and k6/pprof optimization remain **planned**.
 
-## Implemented Request Lifecycle (Module 13)
+## Implemented Request Lifecycle (Module 14)
 
 ```mermaid
 flowchart TD
     Client["Client TCP/HTTP"] --> ConnCap["ConnLimiter (MAX_CONNECTIONS) -> Serve(MaxHeaderBytes -> 431)"]
-    ConnCap --> Recover["Recover -> RequestID -> AccessLog -> ServeMux"]
-    Recover -- "GET/HEAD /healthz" --> Healthz["200 OK (Never Shed)"]
-    Recover -- "All Other Paths" --> BodyLimit["BodyLimit (MaxRequestBodyBytes -> 413)"]
+    ConnCap --> Recover["RecoverWithHook(OnPanic) -> RequestID -> AccessLog(creates Info + single writer) -> ServeMux"]
+    Recover -- "GET/HEAD /healthz" --> Healthz["200 OK (Never Shed, Excluded from Metrics)"]
+    Recover -- "All Other Paths" --> Metrics["Metrics (InFlight, Duration, PreUpstream, Outcome)"]
+    Metrics --> BodyLimit["BodyLimit (MaxRequestBodyBytes -> 413)"]
     BodyLimit --> GlobalShed["GlobalShed (MAX_IN_FLIGHT / QUEUE -> 503 overloaded/queue_timeout)"]
     GlobalShed --> Router["Router (atomic Snapshot Match -> 404 or Route.Timeout)"]
-    Router --> RateLimit["RateLimit (local or Redis + Detector -> 401/429/503)"]
+    Router --> RateLimit["RateLimitWithObserver (local or Redis + Detector -> 401/429/503)"]
     RateLimit --> PoolBulkhead["PoolBulkhead (pool max_concurrent -> 503 pool_overloaded/queue_timeout)"]
     PoolBulkhead --> Balancer["Pool.PickWithExclude -> Active Health + Breaker.Allow (503 no_healthy_upstream/circuit_open)"]
-    Balancer --> Transports["RetryTransport -> BreakerTransport -> AttemptTimeoutTransport (header_timeout) -> Transport -> Upstream"]
+    Balancer --> Transports["RetryTransport -> BreakerTransport -> AttemptObserverTransport -> AttemptTimeoutTransport -> Transport -> Upstream"]
+
+    Scraper["Prometheus Scraper"] --> Admin["Admin Server (GATEWAY_ADMIN_ADDR:9102 -> /metrics, /healthz; no auth/shed)"]
 ```
 
+**Observability & Observer Pattern:**
+- Only `internal/metrics` and `internal/admin` import `prometheus/client_golang` (never using Prometheus's default global registry or package-level metric vars).
+- Hot-path packages (`middleware`, `proxy`, `redisstore`, `overload`) define tiny observer interfaces with zero-overhead no-op defaults used when `GATEWAY_ADMIN_ADDR=""`.
+- Outer middlewares read inner outcomes via a single mutable `reqinfo.Info` record updated strictly by the request-handling goroutine.
+- `/healthz` is excluded from request metrics and in-flight tracking so health probes do not pollute RPS or latency rates.
+
 **Pipeline Ordering Rationale:**
-- `/healthz` sits outside `BodyLimit` and `GlobalShed` so readiness/liveness probes keep answering `200 OK` under full saturation.
+- `/healthz` sits outside `Metrics`, `BodyLimit`, and `GlobalShed` so readiness/liveness probes keep answering `200 OK` under full saturation without distorting metrics.
+- `Metrics` sits outside `BodyLimit` and `GlobalShed` so every rejected `413`, `503`, `404`, `401`, `429`, `502`, `504`, canceled, or panicking request is accounted for accurately.
 - `BodyLimit` and `GlobalShed` sit **before** `Router` and `RateLimit` so oversized or shed requests fail fast without matching routes, calling Redis, or dialing backends.
 - `PoolBulkhead` sits **after** `RateLimit` so rejected `401`/`429` requests do not consume backend pool slots, while isolating slow pools from starving healthy pools.
 - One request holds at most one global slot and one pool slot across all retries and breaker attempts; all slots release via `defer` even on cancel, panic, or `http.ErrAbortHandler`.
@@ -72,25 +82,28 @@ flowchart TD
 - **Streaming truncation on total deadline:** While per-attempt `header_timeout` stops once response headers arrive, reaching `route.timeout` / `GATEWAY_REQUEST_TIMEOUT` during an active streamed body truncates the upstream stream mid-transfer.
 - **64-instance per-pool cap:** `Balancer.PickWithExclude` uses a `uint64` exclusion mask, bounding configured instances per pool to 64.
 - **Approximate breaker & budget windows:** Both `breaker` and `RetryBudget` use 10-slot rolling windows (`window/10` and `1s` granularity) rather than exact event rings, and HTTP `500` responses are not treated as breaker failures by default unless added to `failure_statuses`.
+- **Per-process metrics, unauthenticated admin port & `431`/malformed blind spot:** Admin `/metrics` has no authentication (bind loopback/internal only), quantile precision is bounded by initial histogram buckets, metrics are per-process only, and `431`/malformed requests fail inside `net/http` before gateway handlers run.
 - **Closed-loop load generator & early dev Compose stack:** `quotacheck` uses closed-loop workers and [docker-compose.yml](file:///d:/PROJECTS/High-Throughput%20Distributed%20Rate%20Limiter%20&%20API%20Gateway/deployments/compose/docker-compose.yml) awaits Module 18 production hardening.
 
 ## Component Inventory
 
 | Component | Status | Responsibility |
 | --- | --- | --- |
-| `internal/overload` | **Implemented (Module 13)** | Zero-alloc concurrency `Limiter`, bounded best-effort FIFO wait queue, `ConnLimiter` listener wrapper, `Stats()`. |
-| `internal/middleware/{bodylimit,shed}.go` | **Implemented (Module 13)** | Request body limit (`413`), global shedding (`overloaded`), per-pool bulkheads (`pool_overloaded`), `defer` slot cleanup. |
-| `internal/proxy/attempt_timeout.go` | **Implemented (Module 13)** | Per-attempt `time.AfterFunc` response header timeout stopped on headers, plus distinct cancel/timeout classification. |
+| `internal/reqinfo` | **Implemented (Module 14)** | Single per-request mutable record (`Outcome`, attempts, pre-upstream/upstream timings) updated strictly on request goroutine. |
+| `internal/metrics`, `internal/admin` | **Implemented (Module 14)** | Isolated `prometheus.Registry`, bounded-label direct + scrape collectors, standalone unauthenticated `/metrics` listener. |
+| `internal/overload` | **Implemented (Modules 13–14)** | Zero-alloc concurrency `Limiter`, bounded best-effort FIFO wait queue, `ConnLimiter` with `Active()`/`Limit()`, `Stats()`. |
+| `internal/middleware/{bodylimit,shed,metrics}.go` | **Implemented (Modules 13–14)** | Body limit (`413`), global/pool shedding (`503`), zero-alloc `Metrics` observer wiring, single `responseRecorder`. |
+| `internal/proxy/attempt_{timeout,observer}.go` | **Implemented (Modules 13–14)** | Per-attempt `time.AfterFunc` header timer and synchronous `AttemptObserverTransport` above attempt timeout. |
 | `internal/clientip` | **Implemented (Module 07)** | Trusted-proxy CIDR parsing and right-to-left `X-Forwarded-For` extraction. |
-| `internal/ratelimit/policy` | **Implemented (Modules 07, 10–11)** | Policy parsing, API-key lookup, `ClientID.Hash()`, `local` or `redis`+`Guard` registry, local fallback preservation, best-effort `Preload`. |
-| `internal/middleware/ratelimit.go` | **Implemented (Modules 07, 11)** | `RateLimit-*` source rules, `401`/`429`/`503` (`Retry-After: 1`), zero-write `context.Canceled`. |
+| `internal/ratelimit/policy` | **Implemented (Modules 07, 10–11, 14)** | Policy parsing, API-key lookup, `ClientID.Hash()`, `local` or `redis`+`Guard` registry, instrumented Redis decorators. |
+| `internal/middleware/ratelimit.go` | **Implemented (Modules 07, 11, 14)** | `RateLimitWithObserver`, `RateLimit-*` source rules, `401`/`429`/`503`, `reqinfo` decision metadata. |
 | `cmd/hashkey` | **Implemented (Module 07)** | Reads API key from stdin and prints 64-char SHA-256 hex digest. |
 | `internal/quotacheck`, `cmd/quotacheck` | **Implemented (Modules 10–11)** | Closed-loop multi-replica load generator, global & fallback/lease upper bounds, `StatusCounts`. |
-| `internal/config`, `router`, `app` | **Implemented (Modules 01–13)** | Env/route validation (`WRITE_TIMEOUT` & ceiling cross-checks), breaker/bulkhead carry-over on reload, pipeline wiring. |
+| `internal/config`, `router`, `app` | **Implemented (Modules 01–14)** | Env/route validation (`GATEWAY_ADMIN_ADDR` conflict, `WRITE_TIMEOUT` cross-checks), breaker/bulkhead carry-over, reload metrics. |
 | `internal/ratelimit/{tokenbucket,slidingwindow}` | **Implemented (Modules 05–06)** | Sharded local token-bucket and sliding-window-log limiters (also reused by `bounded_local`). |
 | `internal/breaker` | **Implemented (Module 12)** | Lock-free Closed/Open/HalfOpen circuit breaker, 10-bucket atomic ratio window, epoch-guarded `Permit`. |
-| `internal/upstream`, `proxy`, `server` | **Implemented (Modules 02–04, 12–13)** | Active health checks, `ConnLimiter` + `MaxHeaderBytes`, retry/breaker/attempt transports, graceful shutdown. |
-| Redis Store (`internal/ratelimit/redisstore`, `internal/testutil/redistest`) | **Implemented (Modules 08–11)** | Bounded `go-redis/v9` pool, Cluster keys, lossless TTLs, errors, Lua limiters + `LeaseAcquirer`. |
-| Fallback & Leasing (`internal/ratelimit/fallback`) | **Implemented (Module 11)** | Lock-free `Detector`, `Guard`, local fallback sizing, bounded Stage B `LeaseLimiter`. |
+| `internal/upstream`, `proxy`, `server` | **Implemented (Modules 02–04, 12–14)** | Active health checks, `ConnLimiter`, retry/breaker/observer/attempt transports, `OnPanic` hook, graceful shutdown. |
+| Redis Store (`internal/ratelimit/redisstore`, `internal/testutil/redistest`) | **Implemented (Modules 08–11, 14)** | Bounded `go-redis/v9` pool, Cluster keys, Lua limiters + `LeaseAcquirer`, `WrapLimiter`, `PoolStats()`. |
+| Fallback & Leasing (`internal/ratelimit/fallback`) | **Implemented (Module 11, 14)** | Lock-free `Detector` (`ProbesSucceeded`), `Guard`, local fallback sizing, bounded Stage B `LeaseLimiter`. |
 | Fault Injection & Integration Suite (`faultproxy`, `test/integration`) | **Implemented (Modules 10–13)** | TCP `Blackhole`/`Refuse`/`Latency` proxy and multi-process / backpressure integration suites. |
-| Metrics, Dashboards, Benchmarks | **Planned (Modules 14–20)** | Prometheus exposition, Grafana dashboards, k6/pprof tuning, production Compose hardening. |
+| Dashboards, Profiling, Benchmarks | **Planned (Modules 15–20)** | Prometheus/Grafana Compose stack, `pprof`, k6 tuning, production Compose hardening. |

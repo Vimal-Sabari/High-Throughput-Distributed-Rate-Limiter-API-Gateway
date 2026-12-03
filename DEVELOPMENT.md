@@ -72,6 +72,16 @@ make compose-down
 - **`github.com/redis/go-redis/v9` (`v9.24.1`)** *(added in Module 08)*: Chosen over `rueidis` and `redigo` for stable `redis.Scripter` support (used by Module 09–10 Lua scripts), idiomatic `context.Context` propagation (`ContextTimeoutEnabled`), configurable pool/dial bounds, and wide ecosystem compatibility.
   - **Alternatives considered:** `rueidis` (lower allocations and RESP3 client-side caching, steeper API surface not yet needed here) and `redigo` (lower-level connection handling without built-in Cluster/Scripter ergonomics).
   - **Maintenance:** Pinned to an exact version in `go.mod`; verify with `go mod verify` during CI and review release notes before minor upgrades.
+- **`github.com/prometheus/client_golang` (`v1.25.0`)** *(added in Module 14)*: Chosen for standard Prometheus exposition format/OpenMetrics negotiation (`promhttp.HandlerFor`), default Go runtime/process collectors (`collectors.NewGoCollector`, `collectors.NewProcessCollector`), lint verification (`testutil.GatherAndLint`), and isolated non-global `prometheus.Registry` instances.
+  - **Alternatives considered:** OpenTelemetry Metrics SDK (heavier bridge/exporter abstractions unnecessary for direct Prometheus pull scraping) and hand-written Prometheus text exposition (error-prone escaping, bucket cumulative invariants, and content negotiation).
+  - **Transitive dependency impact (`go mod graph`):** `17` edges (`12` unique target modules) before adding -> `81` edges (`46` unique target modules) after (`beorn7/perks`, `munnerz/goautoneg`, `prometheus/client_model v0.6.3`, `prometheus/common v0.72.0`, `prometheus/procfs v0.22.0`, `google.golang.org/protobuf v1.36.12`; shared `cespare/xxhash/v2`, `golang.org/x/sys`).
+  - **Maintenance:** Imported solely by `internal/metrics` and `internal/admin` (plus tests); verify with `go mod verify`.
+
+# Metrics & Admin scrape benchmarks (ReportAllocs):
+#   go test "-bench=BenchmarkRequestChain" -benchmem '-run=^$' ./internal/app/...
+#   go test "-bench=BenchmarkGatherSnapshot20x8" -benchmem '-run=^$' ./internal/metrics/...
+# Verify metrics endpoint (separate admin listener):
+#   curl -s http://127.0.0.1:9102/metrics | grep '^gateway_'
 
 ## Coding Standards
 

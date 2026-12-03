@@ -29,6 +29,10 @@ func TestConnLimiterEnforcesCapAndDoubleCloseAndUnblocksAccept(t *testing.T) {
 		t.Fatalf("Listen error: %v", err)
 	}
 	ln := overload.WrapListener(rawLn, 3)
+	cc, ok := ln.(overload.ConnCounter)
+	if !ok || cc.Limit() != 3 || cc.Active() != 0 {
+		t.Fatalf("expected ConnCounter limit=3 active=0, got ok=%v limit=%d active=%d", ok, cc.Limit(), cc.Active())
+	}
 
 	type acceptRes struct {
 		conn net.Conn
@@ -77,6 +81,9 @@ func TestConnLimiterEnforcesCapAndDoubleCloseAndUnblocksAccept(t *testing.T) {
 	}
 
 	// Double Close on conn[0] frees ONLY 1 slot -> 4th Accept immediately succeeds!
+	if cc.Active() != 3 {
+		t.Fatalf("ConnCounter.Active() = %d, want 3 while saturated", cc.Active())
+	}
 	_ = serverConns[0].Close()
 	_ = serverConns[0].Close()
 

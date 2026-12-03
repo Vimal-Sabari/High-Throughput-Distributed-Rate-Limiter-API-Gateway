@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/overload"
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/reqinfo"
 )
 
 // BulkheadLookupFunc resolves the per-pool bulkhead limiter and pool name from request context.
@@ -61,9 +62,15 @@ func serveWithLimiter(
 ) {
 	permit, err := lim.Acquire(r.Context())
 	if err != nil {
+		info := reqinfo.FromContext(r.Context())
 		reqID := RequestIDFromContext(r.Context())
 		switch {
 		case errors.Is(err, overload.ErrShed):
+			if shedErrorCode == "pool_overloaded" {
+				info.SetOutcome(reqinfo.OutcomeShedPoolOverloaded)
+			} else {
+				info.SetOutcome(reqinfo.OutcomeShedOverloaded)
+			}
 			logger.WarnContext(
 				r.Context(),
 				"request shed by concurrency limiter",
@@ -74,6 +81,7 @@ func serveWithLimiter(
 			w.Header().Set("Retry-After", "1")
 			writeJSONError(w, http.StatusServiceUnavailable, shedErrorCode, reqID)
 		case errors.Is(err, overload.ErrQueueTimeout):
+			info.SetOutcome(reqinfo.OutcomeShedQueueTimeout)
 			logger.WarnContext(
 				r.Context(),
 				"request timed out waiting in overload queue",
@@ -83,6 +91,7 @@ func serveWithLimiter(
 			w.Header().Set("Retry-After", "1")
 			writeJSONError(w, http.StatusServiceUnavailable, "queue_timeout", reqID)
 		default:
+			info.SetOutcome(reqinfo.OutcomeClientCanceled)
 			logger.DebugContext(
 				r.Context(),
 				"request canceled while waiting for concurrency slot",

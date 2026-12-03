@@ -9,6 +9,7 @@ import (
 	"net/http"
 
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/middleware"
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/reqinfo"
 )
 
 type errorResponse struct {
@@ -25,8 +26,10 @@ func newErrorHandler(logger *slog.Logger) func(http.ResponseWriter, *http.Reques
 
 	return func(w http.ResponseWriter, r *http.Request, err error) {
 		reqID := middleware.RequestIDFromContext(r.Context())
+		info := reqinfo.FromContext(r.Context())
 
 		if errors.Is(err, context.Canceled) {
+			info.SetOutcome(reqinfo.OutcomeClientCanceled)
 			logger.DebugContext(
 				r.Context(),
 				"upstream request canceled by client",
@@ -44,9 +47,17 @@ func newErrorHandler(logger *slog.Logger) func(http.ResponseWriter, *http.Reques
 		case errors.As(err, &maxBytesErr):
 			status = http.StatusRequestEntityTooLarge
 			clientMsg = "request_too_large"
-		case errors.Is(err, ErrAttemptTimeout) || errors.Is(err, context.DeadlineExceeded):
+			info.SetOutcome(reqinfo.OutcomeRequestTooLarge)
+		case errors.Is(err, ErrAttemptTimeout):
 			status = http.StatusGatewayTimeout
 			clientMsg = "gateway timeout"
+			info.SetOutcome(reqinfo.OutcomeUpstreamTimeout)
+		case errors.Is(err, context.DeadlineExceeded):
+			status = http.StatusGatewayTimeout
+			clientMsg = "gateway timeout"
+			info.SetOutcome(reqinfo.OutcomeDeadlineExceeded)
+		default:
+			info.SetOutcome(reqinfo.OutcomeUpstreamError)
 		}
 
 		logger.ErrorContext(

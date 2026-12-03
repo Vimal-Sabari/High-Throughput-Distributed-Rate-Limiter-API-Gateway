@@ -6,12 +6,20 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime/debug"
+
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/reqinfo"
 )
 
 // Recover catches panics from downstream handlers, logs the panic value and stack trace,
 // and returns a 500 JSON response if no bytes or headers have been written yet.
 // http.ErrAbortHandler is always re-panicked unchanged as required by net/http.
 func Recover(logger *slog.Logger) func(http.Handler) http.Handler {
+	return RecoverWithHook(logger, nil)
+}
+
+// RecoverWithHook behaves like Recover and invokes onPanic (when non-nil) for every recovered
+// panic (excluding http.ErrAbortHandler).
+func RecoverWithHook(logger *slog.Logger, onPanic func()) func(http.Handler) http.Handler {
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
@@ -30,6 +38,11 @@ func Recover(logger *slog.Logger) func(http.Handler) http.Handler {
 				if rec == http.ErrAbortHandler {
 					panic(rec)
 				}
+
+				if onPanic != nil {
+					onPanic()
+				}
+				reqinfo.FromContext(r.Context()).SetOutcome(reqinfo.OutcomePanic)
 
 				reqID := RequestIDFromContext(r.Context())
 				if reqID == "" {

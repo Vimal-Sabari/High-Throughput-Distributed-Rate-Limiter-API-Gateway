@@ -3,15 +3,20 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/admin"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/config"
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/metrics"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/middleware"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/overload"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/proxy"
@@ -29,6 +34,8 @@ type App struct {
 	logger         *slog.Logger
 	router         *router.Router
 	server         *server.Server
+	admin          *admin.Server
+	metrics        *metrics.Registry
 	transport      *http.Transport
 	redis          *redisstore.Client
 	detector       *fallback.Detector
@@ -36,6 +43,7 @@ type App struct {
 	checkerOpts    []upstream.CheckerOption
 	reloadMu       sync.Mutex
 	closed         bool
+	adminAddrBox   atomic.Value
 }
 
 // New loads and validates the initial routes/policies snapshot, initializes optional Redis
@@ -100,12 +108,57 @@ func New(cfg config.Config, logger *slog.Logger, checkerOpts ...upstream.Checker
 		return nil, fmt.Errorf("app: init global overload limiter: %w", err)
 	}
 
+	var (
+		reg         *metrics.Registry
+		httpObs     middleware.HTTPObserver      = middleware.NoopHTTPObserver{}
+		rlObs       middleware.RateLimitObserver = middleware.NoopRateLimitObserver{}
+		upstreamObs proxy.UpstreamObserver       = proxy.NoopUpstreamObserver{}
+		redisObs    redisstore.OpObserver        = redisstore.NoopOpObserver{}
+		onPanic     func()
+		rtPtr       atomic.Pointer[router.Router]
+		srvPtr      atomic.Pointer[server.Server]
+	)
+	if cfg.AdminAddr != "" {
+		reg = metrics.New(metrics.Options{
+			SnapshotFn: func() metrics.SnapshotView {
+				rt := rtPtr.Load()
+				if rt == nil {
+					return metrics.SnapshotView{}
+				}
+				return snapshotToView(rt.Snapshot())
+			},
+			GlobalOverloadFn: func() metrics.OverloadView {
+				return overloadToView(globalOverload.Stats(), cfg.Server.MaxInFlight)
+			},
+			ConnectionsFn: func() (int64, int) {
+				srv := srvPtr.Load()
+				if srv == nil {
+					return 0, cfg.Server.MaxConnections
+				}
+				return srv.ActiveConnections(), srv.MaxConnections()
+			},
+			RedisEnabled: cfg.LimiterBackend == config.LimiterBackendRedis,
+			DetectorFn: func() metrics.DetectorView {
+				return detectorToView(detector)
+			},
+			RedisPoolFn: func() metrics.RedisPoolView {
+				return redisPoolToView(redisClient)
+			},
+		})
+		httpObs = reg
+		rlObs = reg
+		upstreamObs = reg
+		redisObs = reg
+		onPanic = reg.IncPanic
+	}
+
 	policyOpts := policy.BuildOptions{
-		Backend:     cfg.LimiterBackend,
-		MaxKeys:     cfg.LimiterMaxKeys,
-		RedisClient: redisClient,
-		Detector:    detector,
-		Fallback:    cfg.Fallback,
+		Backend:       cfg.LimiterBackend,
+		MaxKeys:       cfg.LimiterMaxKeys,
+		RedisClient:   redisClient,
+		Detector:      detector,
+		Fallback:      cfg.Fallback,
+		RedisObserver: redisObs,
 	}
 	routeLimits := routeValidationLimits(cfg)
 	initialSnap, err := router.BuildSnapshotWithLimits(routesCfg, nil, logger, policyOpts, routeLimits, checkerOpts...)
@@ -124,6 +177,7 @@ func New(cfg config.Config, logger *slog.Logger, checkerOpts ...upstream.Checker
 		transport,
 		logger,
 		proxy.WithDefaultHeaderTimeout(cfg.Proxy.ResponseHeaderTimeout),
+		proxy.WithUpstreamObserver(upstreamObs),
 	)
 	if err != nil {
 		initialSnap.CloseAllLimiters()
@@ -138,24 +192,46 @@ func New(cfg config.Config, logger *slog.Logger, checkerOpts ...upstream.Checker
 	}
 
 	// Pipeline for non-/healthz routes:
-	// BodyLimit -> GlobalShed -> Router -> RateLimit -> PoolBulkhead -> Proxy.
-	rateLimitedBulkheadProxy := middleware.RateLimit(routePolicyLookup, cfg.TrustedProxies, logger)(
+	// Metrics -> BodyLimit -> GlobalShed -> Router -> RateLimit -> PoolBulkhead -> Proxy.
+	rateLimitedBulkheadProxy := middleware.RateLimitWithObserver(routePolicyLookup, cfg.TrustedProxies, rlObs, nil, logger)(
 		middleware.PoolBulkhead(poolBulkheadLookup, logger)(reverseProxy),
 	)
 
-	initialSnap.StartCheckers()
-
 	rt := router.New(initialSnap, rateLimitedBulkheadProxy)
-	topHandler := middleware.BodyLimit(cfg.Server.MaxRequestBodyBytes, logger)(
-		middleware.GlobalShed(globalOverload, logger)(rt),
+	rtPtr.Store(rt)
+
+	topHandler := middleware.Metrics(httpObs)(
+		middleware.BodyLimit(cfg.Server.MaxRequestBodyBytes, logger)(
+			middleware.GlobalShed(globalOverload, logger)(rt),
+		),
 	)
-	srv := server.New(cfg.Server, topHandler, transport, logger)
+	srv := server.NewWithHooks(cfg.Server, topHandler, transport, logger, onPanic)
+	srvPtr.Store(srv)
+
+	var adminSrv *admin.Server
+	if cfg.AdminAddr != "" {
+		adminSrv, err = admin.New(admin.Config{
+			Addr:            cfg.AdminAddr,
+			ShutdownTimeout: cfg.Server.ShutdownTimeout,
+		}, reg.Gatherer(), logger)
+		if err != nil {
+			initialSnap.CloseAllLimiters()
+			if redisClient != nil {
+				_ = redisClient.Close()
+			}
+			return nil, fmt.Errorf("app: init admin server: %w", err)
+		}
+	}
+
+	initialSnap.StartCheckers()
 
 	return &App{
 		cfg:            cfg,
 		logger:         logger,
 		router:         rt,
 		server:         srv,
+		admin:          adminSrv,
+		metrics:        reg,
 		transport:      transport,
 		redis:          redisClient,
 		detector:       detector,
@@ -277,8 +353,9 @@ func routePolicyLookup(ctx context.Context) (middleware.RoutePolicyContext, bool
 	}, true
 }
 
-// Run starts the HTTP server, waits for ctx cancellation, gracefully drains traffic,
-// and stops all active health checkers and rate-limiter janitors before returning.
+// Run binds and starts the public HTTP server first, then (if configured) binds and starts
+// the admin metrics listener. On ctx cancellation, the public server drains cleanly before
+// shutting down the admin server. Address-in-use on either listener returns a non-nil error.
 func (a *App) Run(ctx context.Context) error {
 	defer a.Close()
 
@@ -286,6 +363,7 @@ func (a *App) Run(ctx context.Context) error {
 	a.logger.Info(
 		"starting",
 		slog.String("listen_addr", a.cfg.Server.ListenAddr),
+		slog.String("admin_addr", a.cfg.AdminAddr),
 		slog.String("routes_file", a.cfg.RoutesFile),
 		slog.String("limiter_backend", a.cfg.LimiterBackend),
 		slog.Int("routes", snap.RouteCount),
@@ -293,10 +371,80 @@ func (a *App) Run(ctx context.Context) error {
 		slog.String("log_level", a.cfg.Log.Level),
 	)
 
-	if err := a.server.Run(ctx); err != nil {
-		return fmt.Errorf("app: run server: %w", err)
+	pubLn, err := a.server.Listen()
+	if err != nil {
+		return fmt.Errorf("app: public listen: %w", err)
 	}
 
+	pubCtx, pubCancel := context.WithCancel(context.Background())
+	defer pubCancel()
+
+	pubErrCh := make(chan error, 1)
+	go func() {
+		pubErrCh <- a.server.Serve(pubCtx, pubLn)
+	}()
+
+	var (
+		adminLn    net.Listener
+		adminErrCh chan error
+	)
+	if a.admin != nil {
+		adminLn, err = a.admin.Listen()
+		if err != nil {
+			pubCancel()
+			<-pubErrCh
+			return fmt.Errorf("app: admin listen: %w", err)
+		}
+		a.adminAddrBox.Store(adminLn.Addr().String())
+		a.logger.Info("admin listener started", slog.String("admin_addr", adminLn.Addr().String()))
+		adminErrCh = make(chan error, 1)
+		go func() {
+			adminErrCh <- a.admin.Serve(adminLn)
+		}()
+	}
+
+	var runErrs []error
+	select {
+	case <-ctx.Done():
+		pubCancel()
+		if err := <-pubErrCh; err != nil {
+			runErrs = append(runErrs, fmt.Errorf("app: run server: %w", err))
+		}
+		if a.admin != nil {
+			if err := a.admin.Shutdown(context.Background()); err != nil {
+				runErrs = append(runErrs, fmt.Errorf("app: shutdown admin: %w", err))
+			}
+			if err := <-adminErrCh; err != nil {
+				runErrs = append(runErrs, fmt.Errorf("app: admin serve: %w", err))
+			}
+		}
+
+	case err := <-pubErrCh:
+		if err != nil {
+			runErrs = append(runErrs, fmt.Errorf("app: run server: %w", err))
+		}
+		if a.admin != nil {
+			if sErr := a.admin.Shutdown(context.Background()); sErr != nil {
+				runErrs = append(runErrs, fmt.Errorf("app: shutdown admin: %w", sErr))
+			}
+			if aErr := <-adminErrCh; aErr != nil {
+				runErrs = append(runErrs, fmt.Errorf("app: admin serve: %w", aErr))
+			}
+		}
+
+	case aErr := <-adminErrCh:
+		if aErr != nil {
+			runErrs = append(runErrs, fmt.Errorf("app: admin serve: %w", aErr))
+		}
+		pubCancel()
+		if pErr := <-pubErrCh; pErr != nil {
+			runErrs = append(runErrs, fmt.Errorf("app: run server: %w", pErr))
+		}
+	}
+
+	if len(runErrs) > 0 {
+		return errors.Join(runErrs...)
+	}
 	a.logger.Info("stopped")
 	return nil
 }
@@ -336,6 +484,7 @@ func (a *App) Reload(ctx context.Context) error {
 
 	routesCfg, err := config.LoadRoutesFile(a.cfg.RoutesFile)
 	if err != nil {
+		a.metrics.ObserveConfigReload(false, time.Time{})
 		a.logger.ErrorContext(
 			ctx,
 			"routes reload failed",
@@ -345,15 +494,22 @@ func (a *App) Reload(ctx context.Context) error {
 		return fmt.Errorf("reload routes: %w", err)
 	}
 
+	var redisObs redisstore.OpObserver = redisstore.NoopOpObserver{}
+	if a.metrics != nil {
+		redisObs = a.metrics
+	}
+
 	oldSnap := a.router.Snapshot()
 	newSnap, err := router.BuildSnapshotWithLimits(routesCfg, oldSnap, a.logger, policy.BuildOptions{
-		Backend:     a.cfg.LimiterBackend,
-		MaxKeys:     a.cfg.LimiterMaxKeys,
-		RedisClient: a.redis,
-		Detector:    a.detector,
-		Fallback:    a.cfg.Fallback,
+		Backend:       a.cfg.LimiterBackend,
+		MaxKeys:       a.cfg.LimiterMaxKeys,
+		RedisClient:   a.redis,
+		Detector:      a.detector,
+		Fallback:      a.cfg.Fallback,
+		RedisObserver: redisObs,
 	}, routeValidationLimits(a.cfg), a.checkerOpts...)
 	if err != nil {
+		a.metrics.ObserveConfigReload(false, time.Time{})
 		a.logger.ErrorContext(
 			ctx,
 			"routes reload validation failed",
@@ -374,6 +530,7 @@ func (a *App) Reload(ctx context.Context) error {
 	a.router.Swap(newSnap)
 	oldSnap.StopCheckers()
 	oldSnap.CloseUnusedLimiters(newSnap)
+	a.metrics.ObserveConfigReload(true, time.Now())
 
 	a.logger.InfoContext(
 		ctx,
@@ -383,6 +540,17 @@ func (a *App) Reload(ctx context.Context) error {
 		slog.Int("pools", newSnap.PoolCount),
 	)
 	return nil
+}
+
+// MetricsRegistry returns the isolated Prometheus metrics registry when admin metrics are enabled, or nil.
+func (a *App) MetricsRegistry() *metrics.Registry {
+	return a.metrics
+}
+
+// AdminBoundAddr returns the actual bound admin listener address once Run has started the admin server, or "".
+func (a *App) AdminBoundAddr() string {
+	v, _ := a.adminAddrBox.Load().(string)
+	return v
 }
 
 // Router exposes the active router handler (primarily for test inspection).

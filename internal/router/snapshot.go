@@ -12,6 +12,7 @@ import (
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/middleware"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit/policy"
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/reqinfo"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/upstream"
 )
 
@@ -302,6 +303,14 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	m.Registry = s.Registry
 
+	if info := reqinfo.FromContext(r.Context()); info != nil {
+		var poolName string
+		if m.Pool != nil {
+			poolName = m.Pool.Name
+		}
+		info.SetRoutePool(m.RouteID, poolName)
+	}
+
 	urlCopy := *r.URL
 	urlCopy.Path = m.CleanedPath
 	urlCopy.RawPath = ""
@@ -313,6 +322,10 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func writeNoRoute(w http.ResponseWriter, r *http.Request) {
+	if info := reqinfo.FromContext(r.Context()); info != nil {
+		info.SetRoutePool("unmatched", "")
+		info.SetOutcome(reqinfo.OutcomeNoRoute)
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusNotFound)
 	_ = json.NewEncoder(w).Encode(struct {

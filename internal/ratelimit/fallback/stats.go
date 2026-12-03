@@ -28,5 +28,6 @@ type DetectorStats struct {
 	TransitionsToDegraded uint64
 	TransitionsToHealthy  uint64
 	ProbesAttempted       uint64
+	ProbesSucceeded       uint64
 	ProbesFailed          uint64
 }

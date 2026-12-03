@@ -55,6 +55,7 @@ type Detector struct {
 	transDegraded   atomic.Uint64
 	transHealthy    atomic.Uint64
 	probesAttempted atomic.Uint64
+	probesSucceeded atomic.Uint64
 	probesFailed    atomic.Uint64
 }
 
@@ -127,7 +128,7 @@ func (d *Detector) Admit(now time.Time) AdmitAction {
 // canceled probes immediately release the probe slot so another request can probe.
 func (d *Detector) Report(err error, wasProbe bool) {
 	if err == nil {
-		d.reportSuccess()
+		d.reportSuccess(wasProbe)
 		return
 	}
 	if redisstore.IsKind(err, redisstore.KindCanceled) || errors.Is(err, redisstore.ErrInvalidKeyComponent) {
@@ -188,7 +189,10 @@ func (d *Detector) Report(err error, wasProbe bool) {
 	}
 }
 
-func (d *Detector) reportSuccess() {
+func (d *Detector) reportSuccess(wasProbe bool) {
+	if wasProbe {
+		d.probesSucceeded.Add(1)
+	}
 	if State(d.state.Load()) == StateHealthy && d.consecFailures.Load() == 0 {
 		return
 	}
@@ -228,6 +232,7 @@ func (d *Detector) Stats() DetectorStats {
 		TransitionsToDegraded: d.transDegraded.Load(),
 		TransitionsToHealthy:  d.transHealthy.Load(),
 		ProbesAttempted:       d.probesAttempted.Load(),
+		ProbesSucceeded:       d.probesSucceeded.Load(),
 		ProbesFailed:          d.probesFailed.Load(),
 	}
 }

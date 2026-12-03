@@ -3,7 +3,14 @@ package overload
 import (
 	"net"
 	"sync"
+	"sync/atomic"
 )
+
+// ConnCounter exposes read-only active connection count and configured cap.
+type ConnCounter interface {
+	Active() int64
+	Limit() int
+}
 
 // WrapListener wraps ln with an active-connection semaphore of size maxConns using stdlib primitives.
 // If maxConns <= 0 or ln is nil, ln is returned unchanged.
@@ -17,6 +24,7 @@ func WrapListener(ln net.Listener, maxConns int) net.Listener {
 	}
 	return &connLimitedListener{
 		Listener: ln,
+		limit:    maxConns,
 		sem:      make(chan struct{}, maxConns),
 		done:     make(chan struct{}),
 	}
@@ -24,9 +32,25 @@ func WrapListener(ln net.Listener, maxConns int) net.Listener {
 
 type connLimitedListener struct {
 	net.Listener
+	limit     int
 	sem       chan struct{}
 	done      chan struct{}
 	closeOnce sync.Once
+	active    atomic.Int64
+}
+
+func (l *connLimitedListener) Active() int64 {
+	if l == nil {
+		return 0
+	}
+	return l.active.Load()
+}
+
+func (l *connLimitedListener) Limit() int {
+	if l == nil {
+		return 0
+	}
+	return l.limit
 }
 
 func (l *connLimitedListener) Accept() (net.Conn, error) {
@@ -50,7 +74,8 @@ func (l *connLimitedListener) Accept() (net.Conn, error) {
 		<-l.sem
 		return nil, err
 	}
-	return &limitedConn{Conn: conn, sem: l.sem}, nil
+	l.active.Add(1)
+	return &limitedConn{Conn: conn, sem: l.sem, active: &l.active}, nil
 }
 
 func (l *connLimitedListener) Close() error {
@@ -63,12 +88,16 @@ func (l *connLimitedListener) Close() error {
 type limitedConn struct {
 	net.Conn
 	sem       chan struct{}
+	active    *atomic.Int64
 	closeOnce sync.Once
 }
 
 func (c *limitedConn) Close() error {
 	err := c.Conn.Close()
 	c.closeOnce.Do(func() {
+		if c.active != nil {
+			c.active.Add(-1)
+		}
 		<-c.sem
 	})
 	return err

@@ -2,7 +2,7 @@
 
 A Go-based distributed API gateway and rate limiter designed to enforce consistent per-client traffic policies across multiple gateway replicas backed by Redis, with explicit failure-handling semantics, circuit breaking, load shedding, and observability.
 
-> **Current status (Module 13):** Three-layer backpressure (`GATEWAY_MAX_CONNECTIONS` TCP semaphore, `GATEWAY_MAX_IN_FLIGHT` global shedding + optional bounded queue, per-pool `max_concurrent` bulkheads), `MAX_REQUEST_BODY_BYTES`/`MAX_HEADER_BYTES` guards, route total timeouts, and per-attempt `header_timeout` cancellation are implemented alongside circuit breakers, retries, and Redis rate limiting. Prometheus metrics and load-test tuning remain planned.
+> **Current status (Module 14):** Isolated Prometheus metrics (`/metrics` on `GATEWAY_ADMIN_ADDR`, default `127.0.0.1:9102`), bounded-cardinality labels, `reqinfo` outcome accounting, scrape-time upstream/breaker/overload/Redis collectors, and zero-overhead observer abstractions are implemented alongside concurrency limits, circuit breakers, retries, and distributed Redis rate limiting. Grafana dashboards and k6/pprof optimization remain planned.
 
 ## Prerequisites
 
@@ -151,6 +151,7 @@ See [configs/gateway.example.json](configs/gateway.example.json) for a full exam
 | `GATEWAY_LIMITER_BACKEND` | `local` | `local` or `redis` | Rate-limiter backend (`redis` requires `GATEWAY_REDIS_ADDR`). |
 | `GATEWAY_INSTANCE_ID` | OS hostname (`"unknown"` fallback) | Matches `^[A-Za-z0-9._-]{1,64}$` | Instance identifier attached as `"instance"` to every app log line. |
 | `GATEWAY_LISTEN_ADDR` | `:8080` | `host:port` (numeric port `0`–`65535`) | HTTP server bind address. |
+| `GATEWAY_ADMIN_ADDR` | `127.0.0.1:9102` | `host:port` (empty disables metrics/admin; cannot conflict with `GATEWAY_LISTEN_ADDR`) | Unauthenticated admin listener serving `/metrics` and `/healthz`. |
 | `GATEWAY_SHUTDOWN_TIMEOUT` | `15s` | Go duration `> 0` | Graceful drain deadline before forcing `Close()`. |
 | `GATEWAY_READ_HEADER_TIMEOUT` | `5s` | Go duration `> 0` | Max time to read client request headers. |
 | `GATEWAY_READ_TIMEOUT` | `30s` | Go duration `> 0` | Max time to read the entire client request (headers + body). |
@@ -200,6 +201,7 @@ See [configs/gateway.example.json](configs/gateway.example.json) for a full exam
 - [docs/FAILURE_MODES.md](docs/FAILURE_MODES.md): Detector state machine, failure policies, local sizing bounds, Stage B leasing, and trade-offs.
 - [docs/RESILIENCE.md](docs/RESILIENCE.md): Per-instance circuit breakers, budgeted retries, full-jitter backoff, and amplification bounds.
 - [docs/OVERLOAD.md](docs/OVERLOAD.md): Connection/concurrency shedding, Little's Law sizing, deadlines, and body limits.
+- [docs/METRICS.md](docs/METRICS.md): Prometheus metrics catalog, label cardinality policy, admin endpoint bounds, and histogram buckets.
 - [ARCHITECTURE.md](ARCHITECTURE.md): Request lifecycle, security choices, and limitations.
 - [DEVELOPMENT.md](DEVELOPMENT.md): Contributor workflow and coding standards.
 - [docs/PROGRESS.md](docs/PROGRESS.md): Module-by-module implementation tracker.

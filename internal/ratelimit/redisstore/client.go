@@ -212,3 +212,30 @@ func (c *Client) Close() error {
 	})
 	return c.closeErr
 }
+
+// PoolStats holds connection pool telemetry snapshot counters from go-redis.
+type PoolStats struct {
+	Hits       uint32
+	Misses     uint32
+	Timeouts   uint32
+	TotalConns uint32
+	IdleConns  uint32
+}
+
+// PoolStats returns a point-in-time snapshot of the underlying go-redis connection pool statistics.
+func (c *Client) PoolStats() PoolStats {
+	if c == nil || c.rdb == nil {
+		return PoolStats{}
+	}
+	st := c.rdb.PoolStats()
+	if st == nil {
+		return PoolStats{}
+	}
+	return PoolStats{
+		Hits:       st.Hits,
+		Misses:     st.Misses,
+		Timeouts:   st.Timeouts,
+		TotalConns: st.TotalConns,
+		IdleConns:  st.IdleConns,
+	}
+}

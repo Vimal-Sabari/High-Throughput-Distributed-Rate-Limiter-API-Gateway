@@ -75,6 +75,16 @@ func WithRetryClock(fn func() time.Time) RetryOption {
 	}
 }
 
+// WithUpstreamObserver attaches an UpstreamObserver to report retry counts, budget
+// exhaustion, and per-attempt outcomes.
+func WithUpstreamObserver(obs UpstreamObserver) RetryOption {
+	return func(t *RetryTransport) {
+		if obs != nil {
+			t.obs = obs
+		}
+	}
+}
+
 // RetryTransport wraps a BreakerTransport to execute budgeted, jittered retries onto
 // distinct pool instances when all safety preconditions hold.
 type RetryTransport struct {
@@ -84,6 +94,7 @@ type RetryTransport struct {
 	sleepFn              func(context.Context, time.Duration) error
 	nowFn                func() time.Time
 	defaultHeaderTimeout time.Duration
+	obs                  UpstreamObserver
 
 	budgetsMu sync.RWMutex
 	budgets   map[string]budgetEntry
@@ -104,6 +115,7 @@ func NewRetryTransport(next http.RoundTripper, logger *slog.Logger, opts ...Retr
 		logger:  logger,
 		sleepFn: SleepContext,
 		nowFn:   time.Now,
+		obs:     NoopUpstreamObserver{},
 		budgets: make(map[string]budgetEntry),
 	}
 	for _, opt := range opts {
@@ -223,6 +235,7 @@ func (t *RetryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		if !budget.AllowRetry(t.nowFn()) {
 			nextRes.Permit.Done(breaker.OutcomeIgnore)
+			t.obs.IncRetryBudgetExhausted(pool.Name)
 			return resp, err
 		}
 
@@ -233,6 +246,7 @@ func (t *RetryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			return nil, sleepErr
 		}
 
+		t.obs.IncUpstreamRetry(pool.Name)
 		pCopy := nextRes.Permit
 		curInst = nextInst
 		curPermit = &pCopy

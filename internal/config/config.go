@@ -24,6 +24,7 @@ const (
 	LimiterBackendRedis = "redis"
 
 	envListenAddr                  = "GATEWAY_LISTEN_ADDR"
+	envAdminAddr                   = "GATEWAY_ADMIN_ADDR"
 	envRoutesFile                  = "GATEWAY_ROUTES_FILE"
 	envTrustedProxies              = "GATEWAY_TRUSTED_PROXIES"
 	envLimiterMaxKeys              = "GATEWAY_LIMITER_MAX_KEYS"
@@ -71,6 +72,7 @@ const (
 	envLeaseTTL              = "GATEWAY_LEASE_TTL"
 
 	defaultListenAddr                  = ":8080"
+	defaultAdminAddr                   = "127.0.0.1:9102"
 	defaultLimiterMaxKeys              = 100_000
 	defaultShutdownTimeout             = 15 * time.Second
 	defaultReadHeaderTimeout           = 5 * time.Second
@@ -228,6 +230,7 @@ type FallbackConfig struct {
 
 // Config holds the complete validated configuration for the gateway.
 type Config struct {
+	AdminAddr      string
 	RoutesFile     string
 	TrustedProxies []netip.Prefix
 	LimiterMaxKeys int
@@ -243,8 +246,8 @@ type Config struct {
 // String returns a redacted representation of Config.
 func (c Config) String() string {
 	return fmt.Sprintf(
-		"{RoutesFile:%s TrustedProxies:%v LimiterMaxKeys:%d LimiterBackend:%s InstanceID:%s Server:%+v Proxy:%+v Log:%+v Redis:%s Fallback:%+v}",
-		c.RoutesFile, c.TrustedProxies, c.LimiterMaxKeys, c.LimiterBackend, c.InstanceID, c.Server, c.Proxy, c.Log, c.Redis.String(), c.Fallback,
+		"{AdminAddr:%s RoutesFile:%s TrustedProxies:%v LimiterMaxKeys:%d LimiterBackend:%s InstanceID:%s Server:%+v Proxy:%+v Log:%+v Redis:%s Fallback:%+v}",
+		c.AdminAddr, c.RoutesFile, c.TrustedProxies, c.LimiterMaxKeys, c.LimiterBackend, c.InstanceID, c.Server, c.Proxy, c.Log, c.Redis.String(), c.Fallback,
 	)
 }
 
@@ -256,6 +259,7 @@ func (c Config) Format(f fmt.State, _ rune) {
 // LogValue implements slog.LogValuer so structured logs always redact Redis secrets.
 func (c Config) LogValue() slog.Value {
 	return slog.GroupValue(
+		slog.String("admin_addr", c.AdminAddr),
 		slog.String("routes_file", c.RoutesFile),
 		slog.Int("limiter_max_keys", c.LimiterMaxKeys),
 		slog.String("limiter_backend", c.LimiterBackend),
@@ -265,14 +269,32 @@ func (c Config) LogValue() slog.Value {
 	)
 }
 
-// Load reads configuration using getenv, applies defaults, and validates every field.
-// getenv is injected rather than calling os.Getenv directly so tests stay isolated and parallel-safe.
+// Load reads configuration using getenv, treating empty strings as unset defaults.
+// Call LoadLookup (e.g. with os.LookupEnv) to allow explicit empty overrides such as
+// GATEWAY_ADMIN_ADDR="" to disable optional listeners.
 func Load(getenv func(string) string) (Config, error) {
 	if getenv == nil {
-		getenv = func(string) string { return "" }
+		return LoadLookup(nil)
+	}
+	return LoadLookup(func(k string) (string, bool) {
+		v := getenv(k)
+		return v, v != ""
+	})
+}
+
+// LoadLookup reads configuration using an os.LookupEnv-style lookup function so unset values
+// receive defaults while an explicitly set empty GATEWAY_ADMIN_ADDR="" disables admin metrics.
+func LoadLookup(lookup func(string) (string, bool)) (Config, error) {
+	if lookup == nil {
+		lookup = func(string) (string, bool) { return "", false }
+	}
+	getenv := func(k string) string {
+		v, _ := lookup(k)
+		return v
 	}
 
 	cfg := Config{
+		AdminAddr:      defaultAdminAddr,
 		LimiterMaxKeys: defaultLimiterMaxKeys,
 		LimiterBackend: LimiterBackendLocal,
 		InstanceID:     DefaultInstanceID(),
@@ -329,8 +351,23 @@ func Load(getenv func(string) string) (Config, error) {
 	if v := getenv(envListenAddr); v != "" {
 		cfg.Server.ListenAddr = v
 	}
-	if err := validateHostPort(envListenAddr, cfg.Server.ListenAddr); err != nil {
-		errs = append(errs, err)
+	listenErr := validateHostPort(envListenAddr, cfg.Server.ListenAddr)
+	if listenErr != nil {
+		errs = append(errs, listenErr)
+	}
+
+	if v, ok := lookup(envAdminAddr); ok {
+		cfg.AdminAddr = strings.TrimSpace(v)
+	}
+	if cfg.AdminAddr != "" {
+		adminErr := validateHostPort(envAdminAddr, cfg.AdminAddr)
+		if adminErr != nil {
+			errs = append(errs, adminErr)
+		} else if listenErr == nil {
+			if err := validateAdminListenConflict(cfg.Server.ListenAddr, cfg.AdminAddr); err != nil {
+				errs = append(errs, err)
+			}
+		}
 	}
 
 	cfg.RoutesFile = getenv(envRoutesFile)
@@ -608,6 +645,25 @@ func validateHostPort(envName, addr string) error {
 	}
 
 	return nil
+}
+
+func validateAdminListenConflict(listenAddr, adminAddr string) error {
+	lHost, lPort, err1 := net.SplitHostPort(listenAddr)
+	aHost, aPort, err2 := net.SplitHostPort(adminAddr)
+	if err1 != nil || err2 != nil {
+		return nil
+	}
+	if lPort == "0" || aPort == "0" || lPort != aPort {
+		return nil
+	}
+	if isWildcardOrEmptyHost(lHost) || isWildcardOrEmptyHost(aHost) || strings.EqualFold(lHost, aHost) {
+		return fmt.Errorf("%s=%q conflicts with %s=%q on port %s", envAdminAddr, adminAddr, envListenAddr, listenAddr, aPort)
+	}
+	return nil
+}
+
+func isWildcardOrEmptyHost(host string) bool {
+	return host == "" || host == "0.0.0.0" || host == "::"
 }
 
 func isValidLogLevel(level string) bool {

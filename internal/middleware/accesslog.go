@@ -5,9 +5,18 @@ import (
 	"log/slog"
 	"net/http"
 	"time"
+
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/reqinfo"
 )
 
-// AccessLog emits one structured log entry per request after the downstream handler finishes.
+type statusReader interface {
+	Status() int
+	Bytes() int64
+	WroteHeader() bool
+}
+
+// AccessLog creates a single per-request reqinfo.Info and single response-writer wrapper,
+// runs downstream handlers, copies final status/bytes into Info, and emits one structured log entry.
 // Only r.URL.Path is logged (never the query string) to avoid leaking tokens or PII in logs.
 func AccessLog(logger *slog.Logger) func(http.Handler) http.Handler {
 	if logger == nil {
@@ -17,24 +26,27 @@ func AccessLog(logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
+			info := &reqinfo.Info{Start: start}
 			rec := &responseRecorder{w: w}
+			r2 := r.WithContext(reqinfo.NewContext(r.Context(), info))
 
-			next.ServeHTTP(rec, r)
+			next.ServeHTTP(rec, r2)
 
 			status := rec.status
-			if !rec.wroteHeader && r.Context().Err() == nil {
+			if !rec.wroteHeader && r2.Context().Err() == nil {
 				status = http.StatusOK
 			}
+			info.SetResult(status, rec.bytes)
 
 			logger.InfoContext(
-				r.Context(),
+				r2.Context(),
 				"http request",
 				slog.String("method", r.Method),
 				slog.String("path", r.URL.Path),
 				slog.Int("status", status),
 				slog.Int64("bytes", rec.bytes),
 				slog.Duration("duration", time.Since(start)),
-				slog.String("request_id", RequestIDFromContext(r.Context())),
+				slog.String("request_id", RequestIDFromContext(r2.Context())),
 				slog.String("remote_addr", r.RemoteAddr),
 			)
 		})
@@ -47,6 +59,10 @@ type responseRecorder struct {
 	bytes       int64
 	wroteHeader bool
 }
+
+func (rw *responseRecorder) Status() int       { return rw.status }
+func (rw *responseRecorder) Bytes() int64      { return rw.bytes }
+func (rw *responseRecorder) WroteHeader() bool { return rw.wroteHeader }
 
 func (rw *responseRecorder) Header() http.Header {
 	return rw.w.Header()

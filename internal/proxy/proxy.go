@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/middleware"
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/reqinfo"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/router"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/upstream"
 )
@@ -51,9 +52,16 @@ func New(requestTimeout time.Duration, transport http.RoundTripper, logger *slog
 
 	errHandler := newErrorHandler(logger)
 	attemptRT := NewAttemptTimeoutTransport(transport, 0)
-	breakerRT := NewBreakerTransport(attemptRT)
+	observerRT := NewAttemptObserverTransport(attemptRT, NoopUpstreamObserver{}, nil)
+	breakerRT := NewBreakerTransport(observerRT)
 	retryRT := NewRetryTransport(breakerRT, logger, retryOpts...)
 	attemptRT.defaultHeaderTimeout = retryRT.defaultHeaderTimeout
+	if retryRT.obs != nil {
+		observerRT.obs = retryRT.obs
+	}
+	if retryRT.nowFn != nil {
+		observerRT.nowFn = retryRT.nowFn
+	}
 
 	rp := &httputil.ReverseProxy{
 		Transport:    retryRT,
@@ -104,8 +112,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	inst, pickRes := match.Pool.PickWithExclude(0)
 	if inst == nil || inst.URL == nil {
+		info := reqinfo.FromContext(r.Context())
 		reqID := middleware.RequestIDFromContext(r.Context())
 		if pickRes.Status == upstream.PickCircuitOpen {
+			info.SetOutcome(reqinfo.OutcomeCircuitOpen)
 			retrySec := ceilSeconds(pickRes.RetryAfter)
 			if retrySec < 1 {
 				retrySec = 1
@@ -132,6 +142,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		info.SetOutcome(reqinfo.OutcomeNoHealthyUpstream)
 		p.logger.WarnContext(
 			r.Context(),
 			"no healthy upstream instance available",

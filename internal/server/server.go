@@ -9,12 +9,17 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/config"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/middleware"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/overload"
 )
+
+type connCounterBox struct {
+	c overload.ConnCounter
+}
 
 // Server wraps http.Server with local /healthz handling, middleware wiring, connection limiting,
 // MaxHeaderBytes enforcement, and graceful shutdown.
@@ -24,11 +29,17 @@ type Server struct {
 	maxConnections  int
 	transport       *http.Transport
 	logger          *slog.Logger
+	connCounter     atomic.Pointer[connCounterBox]
 }
 
 // New builds a configured *Server with explicit HTTP timeouts and middleware ordering:
 // Recover -> RequestID -> AccessLog -> mux.
 func New(cfg config.ServerConfig, proxyHandler http.Handler, transport *http.Transport, logger *slog.Logger) *Server {
+	return NewWithHooks(cfg, proxyHandler, transport, logger, nil)
+}
+
+// NewWithHooks works like New and invokes onPanic when Recover catches a non-abort panic.
+func NewWithHooks(cfg config.ServerConfig, proxyHandler http.Handler, transport *http.Transport, logger *slog.Logger, onPanic func()) *Server {
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
@@ -50,7 +61,7 @@ func New(cfg config.ServerConfig, proxyHandler http.Handler, transport *http.Tra
 	})
 	mux.Handle("/", proxyHandler)
 
-	handler := middleware.Recover(logger)(
+	handler := middleware.RecoverWithHook(logger, onPanic)(
 		middleware.RequestID()(
 			middleware.AccessLog(logger)(mux),
 		),
@@ -76,11 +87,36 @@ func New(cfg config.ServerConfig, proxyHandler http.Handler, transport *http.Tra
 	}
 }
 
-// Run binds the configured TCP address and serves HTTP traffic until ctx is canceled.
-func (s *Server) Run(ctx context.Context) error {
+// ActiveConnections returns the active accepted connection count tracked by the connection limiter,
+// or 0 when connection limiting is disabled or not yet serving.
+func (s *Server) ActiveConnections() int64 {
+	box := s.connCounter.Load()
+	if box == nil || box.c == nil {
+		return 0
+	}
+	return box.c.Active()
+}
+
+// MaxConnections returns the configured GATEWAY_MAX_CONNECTIONS cap (0 = unlimited).
+func (s *Server) MaxConnections() int {
+	return s.maxConnections
+}
+
+// Listen binds the configured TCP address and returns the listener so callers can verify
+// port binding before starting ancillary services.
+func (s *Server) Listen() (net.Listener, error) {
 	ln, err := net.Listen("tcp", s.httpServer.Addr)
 	if err != nil {
-		return fmt.Errorf("listen %s: %w", s.httpServer.Addr, err)
+		return nil, fmt.Errorf("listen %s: %w", s.httpServer.Addr, err)
+	}
+	return ln, nil
+}
+
+// Run binds the configured TCP address and serves HTTP traffic until ctx is canceled.
+func (s *Server) Run(ctx context.Context) error {
+	ln, err := s.Listen()
+	if err != nil {
+		return err
 	}
 	return s.Serve(ctx, ln)
 }
@@ -90,6 +126,11 @@ func (s *Server) Run(ctx context.Context) error {
 // idle upstream connections.
 func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	ln = overload.WrapListener(ln, s.maxConnections)
+	if cc, ok := ln.(overload.ConnCounter); ok {
+		s.connCounter.Store(&connCounterBox{c: cc})
+	} else {
+		s.connCounter.Store(&connCounterBox{})
+	}
 	serveErrCh := make(chan error, 1)
 	go func() {
 		serveErrCh <- s.httpServer.Serve(ln)

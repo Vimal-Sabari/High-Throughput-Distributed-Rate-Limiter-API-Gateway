@@ -215,6 +215,7 @@ func startClusterWithEnv(
 			c := exec.Command(gatewayBin)
 			env := []string{
 				"GATEWAY_LISTEN_ADDR=" + listenAddr,
+				"GATEWAY_ADMIN_ADDR=",
 				"GATEWAY_ROUTES_FILE=" + routesPath,
 				"GATEWAY_LIMITER_BACKEND=" + backendMode,
 				"GATEWAY_REDIS_ADDR=" + gwRedisAddr,

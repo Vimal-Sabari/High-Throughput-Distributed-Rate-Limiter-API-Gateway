@@ -1,16 +1,21 @@
 # Gateway HTTP API Reference
 
-This document specifies gateway-owned endpoints, rate-limit headers, and all gateway-generated error responses as of **Module 13**.
+This document specifies gateway-owned endpoints (public & admin), rate-limit headers, status/outcome pairs, and gateway-generated error responses as of **Module 14**.
 
 ## Gateway-Owned Endpoints
 
-### `GET /healthz`
-Handled locally by the gateway (never proxied and never shadowed by a `"/"` catch-all route).
+### Public `GET /healthz`
+Handled locally by the gateway (never proxied, never shed, and excluded from request metrics and in-flight tracking).
 
 - **Response `200 OK`**:
   ```json
   {"status":"ok"}
   ```
+
+### Admin Listener (`GATEWAY_ADMIN_ADDR`, default `127.0.0.1:9102`, no auth)
+- **`GET` / `HEAD /metrics`**: Prometheus text exposition format for gateway, Go runtime, and process collectors (`405 Method Not Allowed` on other HTTP verbs). Empty `GATEWAY_ADMIN_ADDR` disables the admin listener and metrics completely.
+- **`GET` / `HEAD /healthz`**: Admin listener liveness returning `200 {"status":"ok"}` (`405` on other HTTP verbs).
+- Unknown paths on the admin listener return `404 Not Found`. Never expose this port publicly.
 
 ## Authentication & Client Identification Headers
 
@@ -58,3 +63,24 @@ All gateway-generated errors return `Content-Type: application/json; charset=utf
 | `503 Service Unavailable` | `circuit_open` | At least one healthy instance exists, but every healthy instance's circuit breaker is `open` (includes rounded-up `Retry-After >= 1`). | `{"error":"circuit_open","request_id":"<id>"}` |
 | `503 Service Unavailable` | `rate_limiter_unavailable` | Redis unavailable under `fail_closed` (or exhausted `lease` / local `ErrTooManyKeys` fallback); includes `Retry-After: 1`. | `{"error":"rate_limiter_unavailable","request_id":"<id>"}` |
 | `504 Gateway Timeout` | `gateway_timeout` (`"gateway timeout"`) | Upstream attempt exceeded `header_timeout` / `UPSTREAM_RESPONSE_HEADER_TIMEOUT`, or request exceeded `route.timeout` / `GATEWAY_REQUEST_TIMEOUT` before headers arrived. | `{"error":"gateway timeout","request_id":"<id>"}` |
+
+## Status & Metric `outcome` Mapping (`gateway_request_outcomes_total`)
+
+| Scenario | HTTP Status | `outcome` Label |
+| --- | --- | --- |
+| Upstream responded (`2xx`/`4xx`/`5xx`) | Upstream status | `proxied` |
+| Unknown route | `404` | `no_route` |
+| Invalid/oversized `X-API-Key` | `401` | `unauthorized` |
+| Rate-limit quota exhausted | `429` | `rate_limited` |
+| Redis unavailable (`fail_closed`) / local `ErrTooManyKeys` | `503` | `limiter_unavailable` |
+| Global concurrency cap saturated | `503` | `shed_overloaded` |
+| Pool bulkhead saturated | `503` | `shed_pool_overloaded` |
+| Global or pool queue timeout | `503` | `shed_queue_timeout` |
+| All pool upstreams unhealthy | `503` | `no_healthy_upstream` |
+| All healthy instances tripped open | `503` | `circuit_open` |
+| Upstream TCP/dial/transport failure | `502` | `upstream_error` |
+| Attempt `header_timeout` fired | `504` | `upstream_timeout` |
+| Total `route.timeout` / `REQUEST_TIMEOUT` elapsed | `504` | `deadline_exceeded` |
+| Client disconnected/canceled context | *(none written / partial)* | `client_canceled` |
+| Request body exceeded `MAX_REQUEST_BODY_BYTES` | `413` | `request_too_large` |
+| Downstream handler panic recovered | `500` (or partial) | `panic` |

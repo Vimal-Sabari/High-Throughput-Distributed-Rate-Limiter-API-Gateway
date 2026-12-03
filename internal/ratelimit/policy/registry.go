@@ -19,12 +19,13 @@ const defaultRegistryMaxKeys = 100_000
 // BuildOptions configures whether a Registry constructs local in-process limiters or
 // distributed Redis-backed Lua limiters wrapped in outage Guards.
 type BuildOptions struct {
-	Backend     string
-	MaxKeys     int
-	Clock       ratelimit.Clock
-	RedisClient *redisstore.Client
-	Detector    *fallback.Detector
-	Fallback    config.FallbackConfig
+	Backend       string
+	MaxKeys       int
+	Clock         ratelimit.Clock
+	RedisClient   *redisstore.Client
+	Detector      *fallback.Detector
+	Fallback      config.FallbackConfig
+	RedisObserver redisstore.OpObserver
 }
 
 type fallbackSizingKey struct {
@@ -170,7 +171,7 @@ func BuildRegistryWithOptions(cfg config.RoutesConfig, opts BuildOptions, prev *
 				}
 			}
 
-			entry, err = newRedisGuardedEntry(p, opts.RedisClient, detector, fbCfg, maxKeys, clk, reuseLocal, reuseLocalClose)
+			entry, err = newRedisGuardedEntry(p, opts.RedisClient, detector, fbCfg, maxKeys, clk, reuseLocal, reuseLocalClose, opts.RedisObserver)
 			if err != nil {
 				cleanupNew()
 				return nil, err
@@ -255,6 +256,7 @@ func newRedisGuardedEntry(
 	clk ratelimit.Clock,
 	reuseLocal ratelimit.Limiter,
 	reuseLocalClose func(),
+	redisObs redisstore.OpObserver,
 ) (limiterEntry, error) {
 	if p.FailureMode == config.FailureModeLease {
 		if p.Algorithm != AlgorithmTokenBucket {
@@ -274,8 +276,12 @@ func newRedisGuardedEntry(
 		if err != nil {
 			return limiterEntry{}, fmt.Errorf("policy %q: create lease acquirer: %w", p.ID, err)
 		}
+		var leaseAcq fallback.LeaseAcquirer = acq
+		if redisObs != nil {
+			leaseAcq = redisstore.WrapLeaseAcquirer(acq, redisObs, nil)
+		}
 		leaseLim, err := fallback.NewLeaseLimiter(fallback.LeaseLimiterConfig{
-			Acquirer: acq,
+			Acquirer: leaseAcq,
 			Detector: detector,
 			Burst:    p.Burst,
 			MaxKeys:  maxKeys,
@@ -314,7 +320,7 @@ func newRedisGuardedEntry(
 		if err != nil {
 			return limiterEntry{}, fmt.Errorf("policy %q: create redis token_bucket limiter: %w", p.ID, err)
 		}
-		primary = l
+		primary = redisstore.WrapLimiter(string(redisstore.AlgoTokenBucket), l, redisObs, nil)
 		preloadFn = l.Preload
 
 	case AlgorithmSlidingWindow:
@@ -326,7 +332,7 @@ func newRedisGuardedEntry(
 		if err != nil {
 			return limiterEntry{}, fmt.Errorf("policy %q: create redis sliding_window limiter: %w", p.ID, err)
 		}
-		primary = l
+		primary = redisstore.WrapLimiter(string(redisstore.AlgoSlidingWindow), l, redisObs, nil)
 		preloadFn = l.Preload
 
 	default:

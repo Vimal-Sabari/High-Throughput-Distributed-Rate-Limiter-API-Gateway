@@ -22,6 +22,7 @@ func mapGetenv(env map[string]string) func(string) string {
 
 func defaultValidConfig(routesFile string) config.Config {
 	return config.Config{
+		AdminAddr:      "127.0.0.1:9102",
 		RoutesFile:     routesFile,
 		LimiterMaxKeys: 100_000,
 		LimiterBackend: config.LimiterBackendLocal,
@@ -128,6 +129,7 @@ func TestLoadValid(t *testing.T) {
 			name: "override all fields",
 			env: map[string]string{
 				"GATEWAY_LISTEN_ADDR":                      "0.0.0.0:8443",
+				"GATEWAY_ADMIN_ADDR":                       "127.0.0.1:9902",
 				"GATEWAY_ROUTES_FILE":                      "prod-routes.json",
 				"GATEWAY_TRUSTED_PROXIES":                  "10.0.0.0/8, 192.168.0.0/16",
 				"GATEWAY_LIMITER_MAX_KEYS":                 "50000",
@@ -173,6 +175,7 @@ func TestLoadValid(t *testing.T) {
 				"GATEWAY_LEASE_TTL":                        "1500ms",
 			},
 			want: config.Config{
+				AdminAddr:  "127.0.0.1:9902",
 				RoutesFile: "prod-routes.json",
 				TrustedProxies: []netip.Prefix{
 					netip.MustParsePrefix("10.0.0.0/8"),
@@ -559,6 +562,47 @@ func TestLoadOverloadSettingsAndValidation(t *testing.T) {
 	} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("error %q missing %q", msg, want)
+		}
+	}
+}
+
+func TestLoadAdminAddrDisabledAndConflicts(t *testing.T) {
+	// Explicit empty string via LoadLookup disables admin metrics.
+	disabledCfg, err := config.LoadLookup(func(k string) (string, bool) {
+		switch k {
+		case "GATEWAY_ROUTES_FILE":
+			return "routes.json", true
+		case "GATEWAY_ADMIN_ADDR":
+			return "", true
+		default:
+			return "", false
+		}
+	})
+	if err != nil {
+		t.Fatalf("LoadLookup with empty GATEWAY_ADMIN_ADDR error: %v", err)
+	}
+	if disabledCfg.AdminAddr != "" {
+		t.Fatalf("AdminAddr = %q, want empty when disabled", disabledCfg.AdminAddr)
+	}
+
+	// Non-conflicting same port on distinct explicit hosts succeeds.
+	if _, err := config.Load(mapGetenv(map[string]string{
+		"GATEWAY_ROUTES_FILE": "routes.json",
+		"GATEWAY_LISTEN_ADDR": "127.0.0.1:9100",
+		"GATEWAY_ADMIN_ADDR":  "127.0.0.2:9100",
+	})); err != nil {
+		t.Fatalf("distinct hosts same port failed unexpectedly: %v", err)
+	}
+
+	conflictCases := []map[string]string{
+		{"GATEWAY_ROUTES_FILE": "routes.json", "GATEWAY_LISTEN_ADDR": ":9102", "GATEWAY_ADMIN_ADDR": "127.0.0.1:9102"},
+		{"GATEWAY_ROUTES_FILE": "routes.json", "GATEWAY_LISTEN_ADDR": "0.0.0.0:9102", "GATEWAY_ADMIN_ADDR": "127.0.0.1:9102"},
+		{"GATEWAY_ROUTES_FILE": "routes.json", "GATEWAY_LISTEN_ADDR": "127.0.0.1:9102", "GATEWAY_ADMIN_ADDR": ":9102"},
+		{"GATEWAY_ROUTES_FILE": "routes.json", "GATEWAY_LISTEN_ADDR": "127.0.0.1:9102", "GATEWAY_ADMIN_ADDR": "127.0.0.1:9102"},
+	}
+	for i, env := range conflictCases {
+		if _, err := config.Load(mapGetenv(env)); err == nil || !strings.Contains(err.Error(), "GATEWAY_ADMIN_ADDR") {
+			t.Errorf("case %d: expected GATEWAY_ADMIN_ADDR conflict error, got %v", i, err)
 		}
 	}
 }
