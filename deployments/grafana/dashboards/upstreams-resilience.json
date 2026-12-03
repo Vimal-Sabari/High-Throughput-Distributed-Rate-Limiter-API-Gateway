@@ -1,0 +1,236 @@
+{
+  "id": null,
+  "uid": "gateway-upstreams-resilience",
+  "title": "Gateway Upstreams & Resilience",
+  "tags": ["gateway", "upstreams", "resilience"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "editable": false,
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "replica",
+        "label": "Replica",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "query": "label_values(gateway_upstream_healthy, instance)",
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".*",
+        "current": { "selected": true, "text": "All", "value": "$__all" },
+        "refresh": 2
+      },
+      {
+        "name": "pool",
+        "label": "Pool",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "query": "label_values(gateway_upstream_healthy, pool)",
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".*",
+        "current": { "selected": true, "text": "All", "value": "$__all" },
+        "refresh": 2
+      },
+      {
+        "name": "upstream",
+        "label": "Upstream",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "query": "label_values(gateway_upstream_healthy{pool=~\"$pool\"}, upstream)",
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".*",
+        "current": { "selected": true, "text": "All", "value": "$__all" },
+        "refresh": 2
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Upstream Attempt Rate by Pool & Status Class",
+      "description": "Outbound upstream attempt rate grouped by backend pool and response code class.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "reqps" } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (pool, code_class) (rate(gateway_upstream_requests_total{instance=~\"$replica\",pool=~\"$pool\"}[$__rate_interval]))",
+          "legendFormat": "{{pool}} {{code_class}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Upstream Response-Header Latency (p50 / p95 / p99)",
+      "description": "Per-attempt RoundTrip latency to receive upstream response headers.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.50, sum by (le, pool) (rate(gateway_upstream_header_duration_seconds_bucket{instance=~\"$replica\",pool=~\"$pool\"}[$__rate_interval])))",
+          "legendFormat": "p50 {{pool}}"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (le, pool) (rate(gateway_upstream_header_duration_seconds_bucket{instance=~\"$replica\",pool=~\"$pool\"}[$__rate_interval])))",
+          "legendFormat": "p95 {{pool}}"
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.99, sum by (le, pool) (rate(gateway_upstream_header_duration_seconds_bucket{instance=~\"$replica\",pool=~\"$pool\"}[$__rate_interval])))",
+          "legendFormat": "p99 {{pool}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Healthy Upstream Instances by Pool",
+      "description": "Active health-check status sum across selected instances per upstream pool.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 8, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "short", "min": 0 } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (pool, upstream) (gateway_upstream_healthy{instance=~\"$replica\",pool=~\"$pool\",upstream=~\"$upstream\"})",
+          "legendFormat": "{{pool}} {{upstream}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Circuit Breaker State",
+      "description": "Per-instance circuit breaker state (0 = closed, 1 = open, 2 = half_open).",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 8, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "short", "min": 0, "max": 2 } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (pool, upstream) (gateway_circuit_breaker_state{instance=~\"$replica\",pool=~\"$pool\",upstream=~\"$upstream\"})",
+          "legendFormat": "{{pool}} {{upstream}}"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Circuit Breaker Trips & Rejections",
+      "description": "Rate of circuit breaker trips to open and fast-fail request rejections.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 16, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "ops" } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (pool, upstream) (rate(gateway_circuit_breaker_trips_total{instance=~\"$replica\",pool=~\"$pool\",upstream=~\"$upstream\"}[$__rate_interval]))",
+          "legendFormat": "trips {{pool}}/{{upstream}}"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (pool, upstream) (rate(gateway_circuit_breaker_rejections_total{instance=~\"$replica\",pool=~\"$pool\",upstream=~\"$upstream\"}[$__rate_interval]))",
+          "legendFormat": "rejections {{pool}}/{{upstream}}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Retries & Retry Budget Exhaustion",
+      "description": "Cross-instance retry rate and suppressed retries caused by token budget exhaustion.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 16, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "ops" } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (pool) (rate(gateway_upstream_retries_total{instance=~\"$replica\",pool=~\"$pool\"}[$__rate_interval]))",
+          "legendFormat": "retries {{pool}}"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (pool) (rate(gateway_upstream_retry_budget_exhausted_total{instance=~\"$replica\",pool=~\"$pool\"}[$__rate_interval]))",
+          "legendFormat": "budget exhausted {{pool}}"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Pool Bulkhead In-Flight vs Limit",
+      "description": "Per-pool concurrent in-flight requests compared against max_concurrent bulkhead limits.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 24, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "short" } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (pool) (gateway_pool_overload_in_flight{instance=~\"$replica\",pool=~\"$pool\"})",
+          "legendFormat": "in_flight {{pool}}"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (pool) (gateway_pool_overload_in_flight_limit{instance=~\"$replica\",pool=~\"$pool\"})",
+          "legendFormat": "limit {{pool}}"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Pool Bulkhead Queued & Shed Rate",
+      "description": "Per-pool overload wait queue depth and shed request rate.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 24, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "ops" } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (pool) (gateway_pool_overload_queued{instance=~\"$replica\",pool=~\"$pool\"})",
+          "legendFormat": "queued {{pool}}"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (pool) (rate(gateway_pool_overload_shed_total{instance=~\"$replica\",pool=~\"$pool\"}[$__rate_interval]))",
+          "legendFormat": "shed/s {{pool}}"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Pool Queue Timeouts & Cancellations",
+      "description": "Rate of requests rejected due to bulkhead queue timeout or client disconnect while queued.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 32, "w": 24, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "ops" } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (pool) (rate(gateway_pool_overload_queue_timeouts_total{instance=~\"$replica\",pool=~\"$pool\"}[$__rate_interval]))",
+          "legendFormat": "queue_timeout {{pool}}"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (pool) (rate(gateway_pool_overload_canceled_in_queue_total{instance=~\"$replica\",pool=~\"$pool\"}[$__rate_interval]))",
+          "legendFormat": "canceled {{pool}}"
+        }
+      ]
+    }
+  ]
+}

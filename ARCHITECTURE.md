@@ -106,4 +106,6 @@ flowchart TD
 | Redis Store (`internal/ratelimit/redisstore`, `internal/testutil/redistest`) | **Implemented (Modules 08–11, 14)** | Bounded `go-redis/v9` pool, Cluster keys, Lua limiters + `LeaseAcquirer`, `WrapLimiter`, `PoolStats()`. |
 | Fallback & Leasing (`internal/ratelimit/fallback`) | **Implemented (Module 11, 14)** | Lock-free `Detector` (`ProbesSucceeded`), `Guard`, local fallback sizing, bounded Stage B `LeaseLimiter`. |
 | Fault Injection & Integration Suite (`faultproxy`, `test/integration`) | **Implemented (Modules 10–13)** | TCP `Blackhole`/`Refuse`/`Latency` proxy and multi-process / backpressure integration suites. |
-| Dashboards, Profiling, Benchmarks | **Planned (Modules 15–20)** | Prometheus/Grafana Compose stack, `pprof`, k6 tuning, production Compose hardening. |
+| `internal/logging`, `internal/middleware/accesslog.go` | **Implemented (Modules 01–02, 15)** | Structured `slog.LogAttrs` access logs, `logging.FromContext` correlation, 512B cleaned-path truncation, FNV-1a+SplitMix64 sampling, array-backed error cap + `suppressed` counter. |
+| Dashboards, Alerts & `dashcheck` (`deployments/`, `internal/dashcheck`, `cmd/dashcheck`) | **Implemented (Module 15)** | Loopback-only Prometheus/Grafana/`redis_exporter` Compose overlay, 4 provisioned dashboards, starter alerts, stdlib static+live PromQL validator. |
+| Profiling, Benchmarks, Hardening | **Planned (Modules 16–20)** | `pprof`, k6 tuning, multi-replica suite, production Compose hardening. |

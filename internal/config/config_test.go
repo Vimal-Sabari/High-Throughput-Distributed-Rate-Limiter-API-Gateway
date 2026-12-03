@@ -51,8 +51,12 @@ func defaultValidConfig(routesFile string) config.Config {
 			MaxIdleConnsPerHost:   128,
 		},
 		Log: config.LogConfig{
-			Level:  "info",
-			Format: "json",
+			Level:                  "info",
+			Format:                 "json",
+			AccessLogMode:          config.AccessLogModeAll,
+			AccessLogSlowThreshold: 1 * time.Second,
+			AccessLogSampleRate:    0,
+			AccessLogMaxPerSecond:  50,
 		},
 		Redis: config.RedisConfig{
 			DB:           0,
@@ -208,8 +212,12 @@ func TestLoadValid(t *testing.T) {
 					MaxIdleConnsPerHost:   64,
 				},
 				Log: config.LogConfig{
-					Level:  "debug",
-					Format: "text",
+					Level:                  "debug",
+					Format:                 "text",
+					AccessLogMode:          config.AccessLogModeAll,
+					AccessLogSlowThreshold: 1 * time.Second,
+					AccessLogSampleRate:    0,
+					AccessLogMaxPerSecond:  50,
 				},
 				Redis: config.RedisConfig{
 					Addr:           "127.0.0.1:6379",
@@ -604,5 +612,82 @@ func TestLoadAdminAddrDisabledAndConflicts(t *testing.T) {
 		if _, err := config.Load(mapGetenv(env)); err == nil || !strings.Contains(err.Error(), "GATEWAY_ADMIN_ADDR") {
 			t.Errorf("case %d: expected GATEWAY_ADMIN_ADDR conflict error, got %v", i, err)
 		}
+	}
+}
+
+func TestLoadAccessLogConfig(t *testing.T) {
+	cfg, err := config.Load(mapGetenv(map[string]string{
+		"GATEWAY_ROUTES_FILE":               "routes.json",
+		"GATEWAY_ACCESS_LOG_MODE":           "errors_and_slow",
+		"GATEWAY_ACCESS_LOG_SLOW_THRESHOLD": "250ms",
+		"GATEWAY_ACCESS_LOG_SAMPLE_RATE":    "0.25",
+		"GATEWAY_ACCESS_LOG_MAX_PER_SECOND": "0",
+	}))
+	if err != nil {
+		t.Fatalf("Load() unexpected error: %v", err)
+	}
+	if cfg.Log.AccessLogMode != config.AccessLogModeErrorsAndSlow ||
+		cfg.Log.AccessLogSlowThreshold != 250*time.Millisecond ||
+		cfg.Log.AccessLogSampleRate != 0.25 ||
+		cfg.Log.AccessLogMaxPerSecond != 0 {
+		t.Fatalf("unexpected Log config: %+v", cfg.Log)
+	}
+
+	// Verify LogValue redacts Redis password.
+	cfg.Redis.Password = "super-secret-redis-pw"
+	var logBuf bytes.Buffer
+	l := slog.New(slog.NewJSONHandler(&logBuf, nil))
+	l.Info("startup", slog.Any("config", cfg))
+	if strings.Contains(logBuf.String(), "super-secret-redis-pw") {
+		t.Fatalf("Config.LogValue leaked Redis password: %s", logBuf.String())
+	}
+	if !strings.Contains(logBuf.String(), "[REDACTED]") {
+		t.Fatalf("expected [REDACTED] in logged Config: %s", logBuf.String())
+	}
+
+	invalidCases := []struct {
+		name string
+		env  map[string]string
+		want string
+	}{
+		{
+			name: "invalid mode",
+			env:  map[string]string{"GATEWAY_ROUTES_FILE": "routes.json", "GATEWAY_ACCESS_LOG_MODE": "verbose"},
+			want: "GATEWAY_ACCESS_LOG_MODE",
+		},
+		{
+			name: "zero slow threshold",
+			env:  map[string]string{"GATEWAY_ROUTES_FILE": "routes.json", "GATEWAY_ACCESS_LOG_SLOW_THRESHOLD": "0s"},
+			want: "GATEWAY_ACCESS_LOG_SLOW_THRESHOLD",
+		},
+		{
+			name: "sample rate NaN",
+			env:  map[string]string{"GATEWAY_ROUTES_FILE": "routes.json", "GATEWAY_ACCESS_LOG_SAMPLE_RATE": "NaN"},
+			want: "GATEWAY_ACCESS_LOG_SAMPLE_RATE",
+		},
+		{
+			name: "sample rate > 1",
+			env:  map[string]string{"GATEWAY_ROUTES_FILE": "routes.json", "GATEWAY_ACCESS_LOG_SAMPLE_RATE": "1.5"},
+			want: "GATEWAY_ACCESS_LOG_SAMPLE_RATE",
+		},
+		{
+			name: "sample rate < 0",
+			env:  map[string]string{"GATEWAY_ROUTES_FILE": "routes.json", "GATEWAY_ACCESS_LOG_SAMPLE_RATE": "-0.1"},
+			want: "GATEWAY_ACCESS_LOG_SAMPLE_RATE",
+		},
+		{
+			name: "negative max per second",
+			env:  map[string]string{"GATEWAY_ROUTES_FILE": "routes.json", "GATEWAY_ACCESS_LOG_MAX_PER_SECOND": "-1"},
+			want: "GATEWAY_ACCESS_LOG_MAX_PER_SECOND",
+		},
+	}
+
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := config.Load(mapGetenv(tc.env))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("expected error containing %q, got %v", tc.want, err)
+			}
+		})
 	}
 }

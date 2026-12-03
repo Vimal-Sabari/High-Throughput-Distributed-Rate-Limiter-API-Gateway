@@ -32,14 +32,26 @@ type Server struct {
 	connCounter     atomic.Pointer[connCounterBox]
 }
 
+// Options configures optional hooks and access-log behavior for NewWithOptions.
+type Options struct {
+	OnPanic           func()
+	AccessLog         config.LogConfig
+	AccessLogObserver middleware.AccessLogObserver
+}
+
 // New builds a configured *Server with explicit HTTP timeouts and middleware ordering:
 // Recover -> RequestID -> AccessLog -> mux.
 func New(cfg config.ServerConfig, proxyHandler http.Handler, transport *http.Transport, logger *slog.Logger) *Server {
-	return NewWithHooks(cfg, proxyHandler, transport, logger, nil)
+	return NewWithOptions(cfg, proxyHandler, transport, logger, Options{})
 }
 
 // NewWithHooks works like New and invokes onPanic when Recover catches a non-abort panic.
 func NewWithHooks(cfg config.ServerConfig, proxyHandler http.Handler, transport *http.Transport, logger *slog.Logger, onPanic func()) *Server {
+	return NewWithOptions(cfg, proxyHandler, transport, logger, Options{OnPanic: onPanic})
+}
+
+// NewWithOptions builds a configured *Server using opts for panic hooks and access-log volume control.
+func NewWithOptions(cfg config.ServerConfig, proxyHandler http.Handler, transport *http.Transport, logger *slog.Logger, opts Options) *Server {
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
@@ -61,9 +73,12 @@ func NewWithHooks(cfg config.ServerConfig, proxyHandler http.Handler, transport 
 	})
 	mux.Handle("/", proxyHandler)
 
-	handler := middleware.RecoverWithHook(logger, onPanic)(
-		middleware.RequestID()(
-			middleware.AccessLog(logger)(mux),
+	handler := middleware.RecoverWithHook(logger, opts.OnPanic)(
+		middleware.RequestIDWithLogger(logger)(
+			middleware.AccessLogWithOptions(logger, middleware.AccessLogOptions{
+				Config:   opts.AccessLog,
+				Observer: opts.AccessLogObserver,
+			})(mux),
 		),
 	)
 

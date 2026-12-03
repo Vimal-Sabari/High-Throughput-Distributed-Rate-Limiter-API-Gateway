@@ -1,0 +1,170 @@
+{
+  "id": null,
+  "uid": "gateway-runtime",
+  "title": "Gateway Go Runtime & Config",
+  "tags": ["gateway", "runtime", "config"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "editable": false,
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "replica",
+        "label": "Replica",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "query": "label_values(gateway_build_info, instance)",
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".*",
+        "current": { "selected": true, "text": "All", "value": "$__all" },
+        "refresh": 2
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Goroutines & OS Threads",
+      "description": "Live goroutine count and OS thread count per gateway replica.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "short" } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "go_goroutines{instance=~\"$replica\"}",
+          "legendFormat": "goroutines {{instance}}"
+        },
+        {
+          "refId": "B",
+          "expr": "go_threads{instance=~\"$replica\"}",
+          "legendFormat": "threads {{instance}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Go Heap Memory",
+      "description": "Live allocated heap objects and heap spans currently in use.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "bytes" } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "go_memstats_heap_alloc_bytes{instance=~\"$replica\"}",
+          "legendFormat": "heap_alloc {{instance}}"
+        },
+        {
+          "refId": "B",
+          "expr": "go_memstats_heap_inuse_bytes{instance=~\"$replica\"}",
+          "legendFormat": "heap_inuse {{instance}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Process Resident & Alloc Memory",
+      "description": "OS resident set size (RSS) and current allocated Go memory per replica.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 8, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "bytes" } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "process_resident_memory_bytes{instance=~\"$replica\"}",
+          "legendFormat": "rss {{instance}}"
+        },
+        {
+          "refId": "B",
+          "expr": "go_memstats_alloc_bytes{instance=~\"$replica\"}",
+          "legendFormat": "alloc {{instance}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Process CPU Utilization",
+      "description": "CPU cores consumed per second by the gateway process.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 8, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "percentunit" } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(process_cpu_seconds_total{instance=~\"$replica\"}[$__rate_interval])",
+          "legendFormat": "cpu {{instance}}"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "GC Pause Seconds/sec & Frequency",
+      "description": "Garbage collection time rate and cycle frequency per replica.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 16, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(go_gc_duration_seconds_sum{instance=~\"$replica\"}[$__rate_interval])",
+          "legendFormat": "gc_pause_s/s {{instance}}"
+        },
+        {
+          "refId": "B",
+          "expr": "rate(go_gc_duration_seconds_count{instance=~\"$replica\"}[$__rate_interval])",
+          "legendFormat": "gc_cycles/s {{instance}}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Loaded Routes & Pools",
+      "description": "Active route and pool counts compiled into the running config snapshot.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 16, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "short" } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (instance) (gateway_config_routes{instance=~\"$replica\"})",
+          "legendFormat": "routes {{instance}}"
+        },
+        {
+          "refId": "B",
+          "expr": "max by (instance) (gateway_config_pools{instance=~\"$replica\"})",
+          "legendFormat": "pools {{instance}}"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Time Since Last Successful Config Reload",
+      "description": "Seconds elapsed since the last valid route/policy snapshot load or reload.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 24, "w": 24, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "time() - max by (instance) (gateway_config_last_success_timestamp_seconds{instance=~\"$replica\"})",
+          "legendFormat": "reload_age {{instance}}"
+        }
+      ]
+    }
+  ]
+}

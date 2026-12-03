@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"runtime/debug"
 
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/logging"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/reqinfo"
 )
 
@@ -49,12 +50,15 @@ func RecoverWithHook(logger *slog.Logger, onPanic func()) func(http.Handler) htt
 					reqID = w.Header().Get(RequestIDHeader)
 				}
 
-				logger.ErrorContext(
+				reqLogger := logging.FromContext(r.Context(), logger)
+				if !logging.HasContext(r.Context()) && reqID != "" {
+					reqLogger = reqLogger.With(slog.String("request_id", reqID))
+				}
+				reqLogger.ErrorContext(
 					r.Context(),
 					"panic recovered",
 					slog.Any("panic", rec),
 					slog.String("stack", string(debug.Stack())),
-					slog.String("request_id", reqID),
 				)
 
 				if !tw.wrote {

@@ -64,6 +64,7 @@ func TestGatherAndLintAllMetricsAndReservedLabels(t *testing.T) {
 	reg.ObserveRateLimit("pro", "allowed", "redis", 500*time.Microsecond)
 	reg.ObserveRedisOp("tb", "success", 400*time.Microsecond)
 	reg.ObserveConfigReload(true, time.Now())
+	reg.IncAccessLogSuppressed(reqinfo.OutcomeRateLimited)
 
 	problems, err := testutil.GatherAndLint(reg.Gatherer())
 	if err != nil {

@@ -2,7 +2,7 @@
 
 A Go-based distributed API gateway and rate limiter designed to enforce consistent per-client traffic policies across multiple gateway replicas backed by Redis, with explicit failure-handling semantics, circuit breaking, load shedding, and observability.
 
-> **Current status (Module 14):** Isolated Prometheus metrics (`/metrics` on `GATEWAY_ADMIN_ADDR`, default `127.0.0.1:9102`), bounded-cardinality labels, `reqinfo` outcome accounting, scrape-time upstream/breaker/overload/Redis collectors, and zero-overhead observer abstractions are implemented alongside concurrency limits, circuit breakers, retries, and distributed Redis rate limiting. Grafana dashboards and k6/pprof optimization remain planned.
+> **Current status (Module 15):** Structured access-log enrichment, request-ID logger context propagation (`logging.FromContext`), volume control (`GATEWAY_ACCESS_LOG_*`) with `gateway_access_log_suppressed_total`, loopback-only Prometheus/Grafana/`redis_exporter` Compose observability overlay, 4 provisioned Grafana dashboards, starter alert rules (`OPERATIONS.md`), and `cmd/dashcheck` static+live validator are implemented. `pprof` profiling and k6/multi-replica tuning remain planned.
 
 ## Prerequisites
 
@@ -15,7 +15,7 @@ A Go-based distributed API gateway and rate limiter designed to enforce consiste
 
 ```sh
 make build
-# builds bin/gateway, bin/mockbackend, and bin/hashkey
+# builds bin/gateway, bin/mockbackend, bin/hashkey, bin/quotacheck, and bin/dashcheck
 ```
 
 ### Generate an API Key Hash (`cmd/hashkey`)
@@ -56,6 +56,24 @@ QUOTACHECK_API_KEY=compose-demo-key go run ./cmd/quotacheck \
   -targets http://127.0.0.1:8081,http://127.0.0.1:8082,http://127.0.0.1:8083 \
   -path /api/users -algo tb -burst 20 -rate 50 -per 1s -duration 5s -concurrency 12
 ```
+
+### Observability Stack & Dashboard Validation (Module 15)
+
+```sh
+# Validate Grafana dashboards & alerts statically against compiled Prometheus metrics
+make dashcheck-static
+
+# Copy deployments/compose/.env.example -> deployments/compose/.env, then start the stack
+make obs-up
+
+# Query live Prometheus (/api/v1/query) for every dashboard & alert query
+make dashcheck-live
+
+# Tear down observability + compose services
+make obs-down
+```
+
+Localhost URLs: Grafana `http://127.0.0.1:3000`, Prometheus `http://127.0.0.1:9090`, replica admin `/metrics` on `127.0.0.1:9201`–`9203`, `redis_exporter` on `127.0.0.1:9121/metrics`.
 
 ### Test & Verify
 
@@ -172,6 +190,10 @@ See [configs/gateway.example.json](configs/gateway.example.json) for a full exam
 | `GATEWAY_UPSTREAM_MAX_IDLE_CONNS_PER_HOST` | `128` | Integer `> 0` | Pooled idle connections kept per upstream host (Go default is `2`). |
 | `GATEWAY_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` | Minimum structured log level. |
 | `GATEWAY_LOG_FORMAT` | `json` | `json`, `text` | Structured log output format (`log/slog`). |
+| `GATEWAY_ACCESS_LOG_MODE` | `all` | `all`, `errors_and_slow`, `off` | Access-log emission mode (`off` still populates metrics). |
+| `GATEWAY_ACCESS_LOG_SLOW_THRESHOLD` | `1s` | Go duration `> 0` | Slow-request cutoff logged in `errors_and_slow` mode. |
+| `GATEWAY_ACCESS_LOG_SAMPLE_RATE` | `0` | Finite float `0`–`1` | Deterministic FNV-1a+SplitMix64 sample rate for fast `<400` requests in `errors_and_slow` mode. |
+| `GATEWAY_ACCESS_LOG_MAX_PER_SECOND` | `50` | Integer `>= 0` (`0` = unlimited) | Per-`Outcome` cap/s on `status >= 400` access logs across every mode. |
 | `GATEWAY_REDIS_ADDR` | *(empty — disabled)* | Empty or `host:port` | Optional Redis server address (`host:port`). Empty disables Redis client initialization. |
 | `GATEWAY_REDIS_PASSWORD` | *(empty)* | Any string | Redis `AUTH` password (redacted from logs, `%v`/`%+v`, and error outputs). |
 | `GATEWAY_REDIS_DB` | `0` | Integer `>= 0` | Redis logical database index. |
@@ -202,6 +224,8 @@ See [configs/gateway.example.json](configs/gateway.example.json) for a full exam
 - [docs/RESILIENCE.md](docs/RESILIENCE.md): Per-instance circuit breakers, budgeted retries, full-jitter backoff, and amplification bounds.
 - [docs/OVERLOAD.md](docs/OVERLOAD.md): Connection/concurrency shedding, Little's Law sizing, deadlines, and body limits.
 - [docs/METRICS.md](docs/METRICS.md): Prometheus metrics catalog, label cardinality policy, admin endpoint bounds, and histogram buckets.
+- [docs/LOGGING.md](docs/LOGGING.md): Access-log JSON schema, volume control, correlation (`logging.FromContext`), redaction, and sample outputs.
+- [docs/OPERATIONS.md](docs/OPERATIONS.md): Alert playbooks, dashboard guide, latency caveats, and observability stack commands.
 - [ARCHITECTURE.md](ARCHITECTURE.md): Request lifecycle, security choices, and limitations.
 - [DEVELOPMENT.md](DEVELOPMENT.md): Contributor workflow and coding standards.
 - [docs/PROGRESS.md](docs/PROGRESS.md): Module-by-module implementation tracker.

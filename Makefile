@@ -1,15 +1,17 @@
-.PHONY: build test race vet fmt run run-backend tidy redis-up redis-down test-redis compose-up compose-down quotacheck-compose
+.PHONY: build test race vet fmt run run-backend tidy redis-up redis-down test-redis compose-up compose-down quotacheck-compose obs-up obs-down dashcheck-static dashcheck-live
 
 BINARY := bin/gateway
 MOCK_BINARY := bin/mockbackend
 HASHKEY_BINARY := bin/hashkey
 QUOTACHECK_BINARY := bin/quotacheck
+DASHCHECK_BINARY := bin/dashcheck
 
 build:
 	go build -o $(BINARY) ./cmd/gateway
 	go build -o $(MOCK_BINARY) ./cmd/mockbackend
 	go build -o $(HASHKEY_BINARY) ./cmd/hashkey
 	go build -o $(QUOTACHECK_BINARY) ./cmd/quotacheck
+	go build -o $(DASHCHECK_BINARY) ./cmd/dashcheck
 
 test:
 	go test -count=1 ./...
@@ -56,3 +58,15 @@ quotacheck-compose:
 	QUOTACHECK_API_KEY=$${QUOTACHECK_API_KEY:-compose-demo-key} go run ./cmd/quotacheck \
 		-targets http://127.0.0.1:8081,http://127.0.0.1:8082,http://127.0.0.1:8083 \
 		-path /api/users -algo tb -burst 20 -rate 50 -per 1s -duration 5s -concurrency 12
+
+obs-up:
+	docker compose -f deployments/compose/docker-compose.yml -f deployments/compose/docker-compose.observability.yml up -d --build --wait
+
+obs-down:
+	docker compose -f deployments/compose/docker-compose.yml -f deployments/compose/docker-compose.observability.yml down
+
+dashcheck-static:
+	go run ./cmd/dashcheck
+
+dashcheck-live:
+	go run ./cmd/dashcheck -live $${PROMETHEUS_URL:-http://127.0.0.1:9090}

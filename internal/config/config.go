@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net"
 	"net/netip"
 	"os"
@@ -22,6 +23,13 @@ const (
 	LimiterBackendLocal = "local"
 	// LimiterBackendRedis runs distributed Lua rate limiters backed by Redis (Module 09-10).
 	LimiterBackendRedis = "redis"
+
+	// AccessLogModeAll emits an access log record for every request.
+	AccessLogModeAll = "all"
+	// AccessLogModeErrorsAndSlow emits access logs for errors (status >= 400), slow requests, and sampled 2xx/3xx requests.
+	AccessLogModeErrorsAndSlow = "errors_and_slow"
+	// AccessLogModeOff disables request access logs while still emitting startup, panic, and shutdown logs.
+	AccessLogModeOff = "off"
 
 	envListenAddr                  = "GATEWAY_LISTEN_ADDR"
 	envAdminAddr                   = "GATEWAY_ADMIN_ADDR"
@@ -44,6 +52,10 @@ const (
 	envMaxHeaderBytes              = "GATEWAY_MAX_HEADER_BYTES"
 	envLogLevel                    = "GATEWAY_LOG_LEVEL"
 	envLogFormat                   = "GATEWAY_LOG_FORMAT"
+	envAccessLogMode               = "GATEWAY_ACCESS_LOG_MODE"
+	envAccessLogSlowThreshold      = "GATEWAY_ACCESS_LOG_SLOW_THRESHOLD"
+	envAccessLogSampleRate         = "GATEWAY_ACCESS_LOG_SAMPLE_RATE"
+	envAccessLogMaxPerSecond       = "GATEWAY_ACCESS_LOG_MAX_PER_SECOND"
 	envUpstreamDialTimeout         = "GATEWAY_UPSTREAM_DIAL_TIMEOUT"
 	envUpstreamTLSHandshakeTimeout = "GATEWAY_UPSTREAM_TLS_HANDSHAKE_TIMEOUT"
 	envUpstreamRespHeaderTimeout   = "GATEWAY_UPSTREAM_RESPONSE_HEADER_TIMEOUT"
@@ -88,6 +100,10 @@ const (
 	defaultMaxHeaderBytes              = 64 * 1024               // 65536
 	defaultLogLevel                    = "info"
 	defaultLogFormat                   = "json"
+	defaultAccessLogMode               = AccessLogModeAll
+	defaultAccessLogSlowThreshold      = 1 * time.Second
+	defaultAccessLogSampleRate         = 0.0
+	defaultAccessLogMaxPerSecond       = 50
 	defaultUpstreamDialTimeout         = 2 * time.Second
 	defaultUpstreamTLSHandshakeTimeout = 5 * time.Second
 	defaultUpstreamRespHeaderTimeout   = 10 * time.Second
@@ -154,10 +170,26 @@ type ProxyConfig struct {
 	MaxIdleConnsPerHost   int
 }
 
-// LogConfig holds settings for structured logging.
+// LogConfig holds settings for structured logging and access-log volume control.
 type LogConfig struct {
-	Level  string
-	Format string
+	Level                  string
+	Format                 string
+	AccessLogMode          string
+	AccessLogSlowThreshold time.Duration
+	AccessLogSampleRate    float64
+	AccessLogMaxPerSecond  int
+}
+
+// LogValue implements slog.LogValuer for LogConfig.
+func (l LogConfig) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("level", l.Level),
+		slog.String("format", l.Format),
+		slog.String("access_log_mode", l.AccessLogMode),
+		slog.Duration("access_log_slow_threshold", l.AccessLogSlowThreshold),
+		slog.Float64("access_log_sample_rate", l.AccessLogSampleRate),
+		slog.Int("access_log_max_per_second", l.AccessLogMaxPerSecond),
+	)
 }
 
 // RedisConfig holds Redis client connection, pool, and timeout settings.
@@ -264,8 +296,39 @@ func (c Config) LogValue() slog.Value {
 		slog.Int("limiter_max_keys", c.LimiterMaxKeys),
 		slog.String("limiter_backend", c.LimiterBackend),
 		slog.String("instance_id", c.InstanceID),
-		slog.String("listen_addr", c.Server.ListenAddr),
+		slog.Group("server",
+			slog.String("listen_addr", c.Server.ListenAddr),
+			slog.Duration("shutdown_timeout", c.Server.ShutdownTimeout),
+			slog.Duration("read_header_timeout", c.Server.ReadHeaderTimeout),
+			slog.Duration("read_timeout", c.Server.ReadTimeout),
+			slog.Duration("write_timeout", c.Server.WriteTimeout),
+			slog.Duration("idle_timeout", c.Server.IdleTimeout),
+			slog.Duration("request_timeout", c.Server.RequestTimeout),
+			slog.Int("max_connections", c.Server.MaxConnections),
+			slog.Int("max_in_flight", c.Server.MaxInFlight),
+			slog.Int("queue_size", c.Server.QueueSize),
+			slog.Duration("queue_timeout", c.Server.QueueTimeout),
+			slog.Int64("max_request_body_bytes", c.Server.MaxRequestBodyBytes),
+			slog.Int("max_header_bytes", c.Server.MaxHeaderBytes),
+		),
+		slog.Group("proxy",
+			slog.Duration("dial_timeout", c.Proxy.DialTimeout),
+			slog.Duration("tls_handshake_timeout", c.Proxy.TLSHandshakeTimeout),
+			slog.Duration("response_header_timeout", c.Proxy.ResponseHeaderTimeout),
+			slog.Duration("idle_conn_timeout", c.Proxy.IdleConnTimeout),
+			slog.Int("max_idle_conns", c.Proxy.MaxIdleConns),
+			slog.Int("max_idle_conns_per_host", c.Proxy.MaxIdleConnsPerHost),
+		),
+		slog.Any("log", c.Log),
 		slog.Any("redis", c.Redis),
+		slog.Group("fallback",
+			slog.Int("redis_failure_threshold", c.Fallback.RedisFailureThreshold),
+			slog.Duration("redis_probe_interval", c.Fallback.RedisProbeInterval),
+			slog.Duration("redis_probe_max_interval", c.Fallback.RedisProbeMaxInterval),
+			slog.Int("expected_replicas", c.Fallback.ExpectedReplicas),
+			slog.Int("safety_percent", c.Fallback.SafetyPercent),
+			slog.Duration("lease_ttl", c.Fallback.LeaseTTL),
+		),
 	)
 }
 
@@ -322,8 +385,12 @@ func LoadLookup(lookup func(string) (string, bool)) (Config, error) {
 			MaxIdleConnsPerHost:   defaultUpstreamMaxIdleConnsPerHost,
 		},
 		Log: LogConfig{
-			Level:  defaultLogLevel,
-			Format: defaultLogFormat,
+			Level:                  defaultLogLevel,
+			Format:                 defaultLogFormat,
+			AccessLogMode:          defaultAccessLogMode,
+			AccessLogSlowThreshold: defaultAccessLogSlowThreshold,
+			AccessLogSampleRate:    defaultAccessLogSampleRate,
+			AccessLogMaxPerSecond:  defaultAccessLogMaxPerSecond,
 		},
 		Redis: RedisConfig{
 			DB:           defaultRedisDB,
@@ -455,6 +522,28 @@ func LoadLookup(lookup func(string) (string, bool)) (Config, error) {
 	if !isValidLogFormat(cfg.Log.Format) {
 		errs = append(errs, fmt.Errorf("%s=%q: must be one of json, text", envLogFormat, cfg.Log.Format))
 	}
+
+	if v := getenv(envAccessLogMode); v != "" {
+		cfg.Log.AccessLogMode = v
+	}
+	if !isValidAccessLogMode(cfg.Log.AccessLogMode) {
+		errs = append(errs, fmt.Errorf("%s=%q: must be one of all, errors_and_slow, off", envAccessLogMode, cfg.Log.AccessLogMode))
+	}
+
+	loadDuration(getenv, envAccessLogSlowThreshold, &cfg.Log.AccessLogSlowThreshold, &errs)
+
+	if v := getenv(envAccessLogSampleRate); v != "" {
+		rate, err := strconv.ParseFloat(v, 64)
+		if err != nil || math.IsNaN(rate) || math.IsInf(rate, 0) {
+			errs = append(errs, fmt.Errorf("%s=%q: must be a finite float in [0, 1]", envAccessLogSampleRate, v))
+		} else if rate < 0 || rate > 1 {
+			errs = append(errs, fmt.Errorf("%s=%q: sample rate must be in [0, 1]", envAccessLogSampleRate, v))
+		} else {
+			cfg.Log.AccessLogSampleRate = rate
+		}
+	}
+
+	loadNonNegativeInt(getenv, envAccessLogMaxPerSecond, &cfg.Log.AccessLogMaxPerSecond, &errs)
 
 	// Redis settings (validated even when Addr is empty so misconfigured defaults/overrides fail early).
 	cfg.Redis.Addr = getenv(envRedisAddr)
@@ -678,6 +767,15 @@ func isValidLogLevel(level string) bool {
 func isValidLogFormat(format string) bool {
 	switch format {
 	case "json", "text":
+		return true
+	default:
+		return false
+	}
+}
+
+func isValidAccessLogMode(mode string) bool {
+	switch mode {
+	case AccessLogModeAll, AccessLogModeErrorsAndSlow, AccessLogModeOff:
 		return true
 	default:
 		return false

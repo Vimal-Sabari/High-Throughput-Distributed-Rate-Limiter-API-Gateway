@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/logging"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/middleware"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/reqinfo"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/router"
@@ -114,18 +115,18 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if inst == nil || inst.URL == nil {
 		info := reqinfo.FromContext(r.Context())
 		reqID := middleware.RequestIDFromContext(r.Context())
+		reqLogger := logging.FromContext(r.Context(), p.logger)
 		if pickRes.Status == upstream.PickCircuitOpen {
 			info.SetOutcome(reqinfo.OutcomeCircuitOpen)
 			retrySec := ceilSeconds(pickRes.RetryAfter)
 			if retrySec < 1 {
 				retrySec = 1
 			}
-			p.logger.WarnContext(
+			reqLogger.WarnContext(
 				r.Context(),
 				"upstream circuit breaker open",
 				slog.String("pool", match.Pool.Name),
 				slog.String("route_id", match.RouteID),
-				slog.String("request_id", reqID),
 				slog.Int64("retry_after_seconds", retrySec),
 			)
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -143,12 +144,11 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 
 		info.SetOutcome(reqinfo.OutcomeNoHealthyUpstream)
-		p.logger.WarnContext(
+		reqLogger.WarnContext(
 			r.Context(),
 			"no healthy upstream instance available",
 			slog.String("pool", match.Pool.Name),
 			slog.String("route_id", match.RouteID),
-			slog.String("request_id", reqID),
 		)
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Retry-After", "1")

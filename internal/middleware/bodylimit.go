@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/logging"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/reqinfo"
 )
 
@@ -27,10 +28,9 @@ func BodyLimit(maxBytes int64, logger *slog.Logger) func(http.Handler) http.Hand
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.ContentLength > maxBytes {
 				reqID := RequestIDFromContext(r.Context())
-				logger.WarnContext(
+				logging.FromContext(r.Context(), logger).WarnContext(
 					r.Context(),
 					"request body exceeds max_request_body_bytes",
-					slog.String("request_id", reqID),
 					slog.Int64("content_length", r.ContentLength),
 					slog.Int64("max_bytes", maxBytes),
 				)

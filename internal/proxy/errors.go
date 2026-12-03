@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/logging"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/middleware"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/reqinfo"
 )
@@ -26,16 +27,16 @@ func newErrorHandler(logger *slog.Logger) func(http.ResponseWriter, *http.Reques
 
 	return func(w http.ResponseWriter, r *http.Request, err error) {
 		reqID := middleware.RequestIDFromContext(r.Context())
+		reqLogger := logging.FromContext(r.Context(), logger)
 		info := reqinfo.FromContext(r.Context())
 
 		if errors.Is(err, context.Canceled) {
 			info.SetOutcome(reqinfo.OutcomeClientCanceled)
-			logger.DebugContext(
+			reqLogger.DebugContext(
 				r.Context(),
 				"upstream request canceled by client",
-				slog.String("request_id", reqID),
 				slog.String("method", r.Method),
-				slog.String("path", r.URL.Path),
+				slog.String("path", logging.CleanPath(r.URL.Path)),
 			)
 			return
 		}
@@ -60,13 +61,12 @@ func newErrorHandler(logger *slog.Logger) func(http.ResponseWriter, *http.Reques
 			info.SetOutcome(reqinfo.OutcomeUpstreamError)
 		}
 
-		logger.ErrorContext(
+		reqLogger.ErrorContext(
 			r.Context(),
 			"upstream proxy error",
 			slog.Int("status", status),
-			slog.String("request_id", reqID),
 			slog.String("method", r.Method),
-			slog.String("path", r.URL.Path),
+			slog.String("path", logging.CleanPath(r.URL.Path)),
 			slog.Any("error", err),
 		)
 

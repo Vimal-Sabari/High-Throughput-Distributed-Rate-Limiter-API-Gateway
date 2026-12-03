@@ -1,0 +1,91 @@
+# Starter alert rules for gateway and Redis operability.
+# NOTE: All thresholds below are EXAMPLE initial values; tune against real production baselines and Module 17 benchmarks.
+groups:
+  - name: gateway_alerts
+    rules:
+      - alert: GatewayHigh5xxRate
+        # EXAMPLE threshold: >5% 5xx ratio for 2m.
+        expr: >
+          sum(rate(gateway_http_requests_total{code_class="5xx"}[5m]))
+          / clamp_min(sum(rate(gateway_http_requests_total[5m])), 1e-9)
+          > 0.05
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Gateway HTTP 5xx error ratio above 5%"
+          description: "More than 5% of gateway requests are returning 5xx across replicas over the last 5m."
+          runbook_url: "docs/OPERATIONS.md#latency-5xx-spike"
+
+      - alert: GatewayHighLatencyP99
+        # EXAMPLE threshold: >1.0s p99 request latency for 3m.
+        expr: >
+          histogram_quantile(
+            0.99,
+            sum by (le) (rate(gateway_http_request_duration_seconds_bucket[5m]))
+          ) > 1.0
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Gateway p99 HTTP latency above 1.0s"
+          description: "Cluster-wide p99 request duration exceeded 1s for 3 minutes."
+          runbook_url: "docs/OPERATIONS.md#latency-5xx-spike"
+
+      - alert: GatewayRedisDegraded
+        # EXAMPLE threshold: any gateway replica reporting Redis health state > 0 (degraded).
+        expr: max(gateway_redis_state) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Gateway Redis health detector in degraded state"
+          description: "At least one gateway replica entered Redis degraded fallback mode for >= 1m."
+          runbook_url: "docs/OPERATIONS.md#redis-degraded-fallback"
+
+      - alert: GatewayCircuitBreakerOpen
+        # EXAMPLE threshold: any upstream instance circuit breaker open (>0) for 1m.
+        expr: sum by (pool, upstream) (gateway_circuit_breaker_state) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Upstream circuit breaker open for {{ $labels.pool }}/{{ $labels.upstream }}"
+          description: "An upstream circuit breaker is open or half-open across replicas."
+          runbook_url: "docs/OPERATIONS.md#upstream-circuit-open"
+
+      - alert: GatewayNoHealthyUpstreams
+        # EXAMPLE threshold: zero healthy instances remaining in any pool for 30s.
+        expr: sum by (pool) (gateway_upstream_healthy) == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "No healthy upstream instances remaining in pool {{ $labels.pool }}"
+          description: "All instances in pool {{ $labels.pool }} are failing active health checks."
+          runbook_url: "docs/OPERATIONS.md#no-healthy-upstreams"
+
+      - alert: GatewayLoadSheddingActive
+        # EXAMPLE threshold: >1 request/s shed globally or per pool over 2m.
+        expr: >
+          sum(rate(gateway_overload_shed_total[2m]))
+          + sum(rate(gateway_pool_overload_shed_total[2m]))
+          > 1
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Gateway load shedding active"
+          description: "Global or per-pool concurrency limits are actively shedding requests."
+          runbook_url: "docs/OPERATIONS.md#load-shedding"
+
+      - alert: GatewayAccessLogSuppressionActive
+        # EXAMPLE threshold: any non-zero access-log error suppression rate over 5m.
+        expr: sum by (outcome) (rate(gateway_access_log_suppressed_total[5m])) > 0
+        for: 2m
+        labels:
+          severity: info
+        annotations:
+          summary: "Access-log error volume cap suppressing {{ $labels.outcome }} logs"
+          description: "GATEWAY_ACCESS_LOG_MAX_PER_SECOND is dropping repetitive {{ $labels.outcome }} error logs."
+          runbook_url: "docs/OPERATIONS.md#access-log-suppression"

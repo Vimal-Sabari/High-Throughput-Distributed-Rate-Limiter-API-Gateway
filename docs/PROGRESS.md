@@ -16,7 +16,7 @@
 | 12 | Per-instance circuit breaker and retry budgets | Completed |
 | 13 | Bounded concurrency, deadlines, and load shedding | Completed |
 | 14 | Prometheus metrics exposition | Completed |
-| 15 | Docker Compose stack, Prometheus & Grafana dashboards | Planned |
+| 15 | Docker Compose stack, Prometheus & Grafana dashboards, structured access logging, and runbook | Completed |
 | 16 | Profiling (`pprof`) and hot-path optimization | Planned |
 | 17 | k6 load tests and chaos / failure-injection tests | Planned |
 | 18 | Multi-replica distributed correctness integration suite | Planned |

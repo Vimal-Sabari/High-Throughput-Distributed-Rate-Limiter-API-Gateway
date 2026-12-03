@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/logging"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit/fallback"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/ratelimit/policy"
@@ -69,6 +70,7 @@ func RateLimitWithObserver(lookup RouteLookupFunc, trustedProxies []netip.Prefix
 			}
 
 			reqID := RequestIDFromContext(r.Context())
+			reqLogger := logging.FromContext(r.Context(), logger)
 			info := reqinfo.FromContext(r.Context())
 			rlStart := nowFn()
 
@@ -78,11 +80,10 @@ func RateLimitWithObserver(lookup RouteLookupFunc, trustedProxies []netip.Prefix
 					info.SetRateLimit("none", "key", "", "unauthorized", "none")
 					info.SetOutcome(reqinfo.OutcomeUnauthorized)
 					obs.ObserveRateLimit("none", "unauthorized", "none", nowFn().Sub(rlStart))
-					logger.WarnContext(
+					reqLogger.WarnContext(
 						r.Context(),
 						"rejected invalid api key",
 						slog.String("route_id", rpc.RouteID),
-						slog.String("request_id", reqID),
 					)
 					writeJSONError(w, http.StatusUnauthorized, "invalid_api_key", reqID)
 					return
@@ -90,11 +91,10 @@ func RateLimitWithObserver(lookup RouteLookupFunc, trustedProxies []netip.Prefix
 				info.SetRateLimit("none", "", "", "error", "none")
 				info.SetOutcome(reqinfo.OutcomeLimiterUnavailable)
 				obs.ObserveRateLimit("none", "error", "none", nowFn().Sub(rlStart))
-				logger.ErrorContext(
+				reqLogger.ErrorContext(
 					r.Context(),
 					"client identification failed",
 					slog.String("route_id", rpc.RouteID),
-					slog.String("request_id", reqID),
 					slog.Any("error", err),
 				)
 				writeJSONError(w, http.StatusServiceUnavailable, "rate_limiter_unavailable", reqID)
@@ -111,12 +111,11 @@ func RateLimitWithObserver(lookup RouteLookupFunc, trustedProxies []netip.Prefix
 				info.SetRateLimit(client.PolicyID, client.ClientID.Type, client.Label, "error", "none")
 				info.SetOutcome(reqinfo.OutcomeLimiterUnavailable)
 				obs.ObserveRateLimit(client.PolicyID, "error", "none", nowFn().Sub(rlStart))
-				logger.ErrorContext(
+				reqLogger.ErrorContext(
 					r.Context(),
 					"rate limit policy missing from registry",
 					slog.String("route_id", rpc.RouteID),
 					slog.String("policy_id", client.PolicyID),
-					slog.String("request_id", reqID),
 				)
 				writeJSONError(w, http.StatusServiceUnavailable, "rate_limiter_unavailable", reqID)
 				return
@@ -128,12 +127,11 @@ func RateLimitWithObserver(lookup RouteLookupFunc, trustedProxies []netip.Prefix
 					info.SetRateLimit(client.PolicyID, client.ClientID.Type, client.Label, "error", "none")
 					info.SetOutcome(reqinfo.OutcomeClientCanceled)
 					obs.ObserveRateLimit(client.PolicyID, "error", "none", nowFn().Sub(rlStart))
-					logger.DebugContext(
+					reqLogger.DebugContext(
 						r.Context(),
 						"rate limit check canceled by client",
 						slog.String("route_id", rpc.RouteID),
 						slog.String("policy_id", client.PolicyID),
-						slog.String("request_id", reqID),
 					)
 					return
 				}
@@ -146,13 +144,12 @@ func RateLimitWithObserver(lookup RouteLookupFunc, trustedProxies []netip.Prefix
 					slog.String("route_id", rpc.RouteID),
 					slog.String("policy_id", client.PolicyID),
 					slog.String("client_type", client.ClientID.Type),
-					slog.String("request_id", reqID),
 					slog.Any("error", err),
 				}
 				if client.Label != "" {
 					attrs = append(attrs, slog.String("api_key_label", client.Label))
 				}
-				logger.ErrorContext(r.Context(), "rate limiter error", attrs...)
+				reqLogger.ErrorContext(r.Context(), "rate limiter error", attrs...)
 				if errors.Is(err, fallback.ErrLimiterUnavailable) {
 					w.Header().Set("Retry-After", "1")
 				}

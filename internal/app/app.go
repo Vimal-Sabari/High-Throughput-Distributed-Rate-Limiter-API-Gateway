@@ -112,6 +112,7 @@ func New(cfg config.Config, logger *slog.Logger, checkerOpts ...upstream.Checker
 		reg         *metrics.Registry
 		httpObs     middleware.HTTPObserver      = middleware.NoopHTTPObserver{}
 		rlObs       middleware.RateLimitObserver = middleware.NoopRateLimitObserver{}
+		accessObs   middleware.AccessLogObserver = middleware.NoopAccessLogObserver{}
 		upstreamObs proxy.UpstreamObserver       = proxy.NoopUpstreamObserver{}
 		redisObs    redisstore.OpObserver        = redisstore.NoopOpObserver{}
 		onPanic     func()
@@ -147,6 +148,7 @@ func New(cfg config.Config, logger *slog.Logger, checkerOpts ...upstream.Checker
 		})
 		httpObs = reg
 		rlObs = reg
+		accessObs = reg
 		upstreamObs = reg
 		redisObs = reg
 		onPanic = reg.IncPanic
@@ -205,7 +207,11 @@ func New(cfg config.Config, logger *slog.Logger, checkerOpts ...upstream.Checker
 			middleware.GlobalShed(globalOverload, logger)(rt),
 		),
 	)
-	srv := server.NewWithHooks(cfg.Server, topHandler, transport, logger, onPanic)
+	srv := server.NewWithOptions(cfg.Server, topHandler, transport, logger, server.Options{
+		OnPanic:           onPanic,
+		AccessLog:         cfg.Log,
+		AccessLogObserver: accessObs,
+	})
 	srvPtr.Store(srv)
 
 	var adminSrv *admin.Server
@@ -362,6 +368,7 @@ func (a *App) Run(ctx context.Context) error {
 	snap := a.router.Snapshot()
 	a.logger.Info(
 		"starting",
+		slog.String("version", metrics.ResolveVersion()),
 		slog.String("listen_addr", a.cfg.Server.ListenAddr),
 		slog.String("admin_addr", a.cfg.AdminAddr),
 		slog.String("routes_file", a.cfg.RoutesFile),
@@ -369,6 +376,7 @@ func (a *App) Run(ctx context.Context) error {
 		slog.Int("routes", snap.RouteCount),
 		slog.Int("pools", snap.PoolCount),
 		slog.String("log_level", a.cfg.Log.Level),
+		slog.Any("config", a.cfg),
 	)
 
 	pubLn, err := a.server.Listen()

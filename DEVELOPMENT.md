@@ -92,3 +92,12 @@ make compose-down
 - **HTTP & streaming hygiene:** Avoid unbounded body buffering, propagate `context.Context` deadlines, ensure `ResponseWriter` wrappers implement `http.Flusher` and `Unwrap()`, and always re-panic `http.ErrAbortHandler` in recovery middleware.
 - **Documentation comments:** Document every exported type, function, and method, and comment on non-obvious *why* decisions in code.
 - **Tests:** Prefer table-driven tests with `t.Run`. Every test suite must pass under `-race`.
+
+## Observability Dependencies (Module 15)
+
+- **Zero new Go dependencies:** `internal/dashcheck` and `cmd/dashcheck` rely strictly on the Go standard library plus `internal/metrics` and `internal/reqinfo`. Note that `dashcheck.CheckExpr` is a lightweight static typo checker (catching unknown metrics and label names against a live `metrics.Registry` gather + explicit `redis_exporter` allow-list) rather than a full PromQL AST parser.
+- **Pinned Observability Container Tags (`deployments/compose/docker-compose.observability.yml`):**
+  - `prom/prometheus:v2.54.1` (pinned `v2.54.1` patch release rather than `latest`).
+  - `grafana/grafana:11.4.0` (pinned `11.4.0` release).
+  - `oliver006/redis_exporter:v1.61.0` (pinned `v1.61.0` release).
+- **Local Verification Caveat on Windows Host:** During Module 15 implementation, Docker Desktop daemon was not running on the development host (`open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified`), so container pulls, `promtool check rules`, and live `make obs-up` / `make dashcheck-live` execution were not run here; static validation (`go test -race ./...` and `go run ./cmd/dashcheck`) verified all JSON schemas, PromQL metric/label identifiers, alert anchors, and mock Prometheus live evaluation. Run `make obs-up` and `make dashcheck-live` once Docker Desktop / Docker Engine is running.

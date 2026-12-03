@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/breaker"
-	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/middleware"
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/logging"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/router"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/upstream"
 )
@@ -168,7 +168,6 @@ func (t *RetryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	budget := t.budgetForPool(pool)
 	budget.RecordRequest(t.nowFn())
 
-	reqID := middleware.RequestIDFromContext(req.Context())
 	bodyInfo, hasBodyInfo := replayBodyFromContext(req.Context())
 	isReplayable := pool.Retry.Enabled &&
 		pool.Retry.MaxAttempts > 1 &&
@@ -252,12 +251,11 @@ func (t *RetryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		curPermit = &pCopy
 		excludeMask |= uint64(1) << uint(nextInst.Index)
 
-		t.logger.DebugContext(
+		logging.FromContext(req.Context(), t.logger).DebugContext(
 			req.Context(),
 			"retrying request on alternate upstream instance",
-			slog.String("request_id", reqID),
 			slog.Int("attempt", attempt+1),
-			slog.String("instance", nextInst.URL.Host),
+			slog.String("upstream", nextInst.URL.Host),
 			slog.String("reason", reason),
 		)
 	}

@@ -1,0 +1,218 @@
+{
+  "id": null,
+  "uid": "gateway-ratelimit-redis",
+  "title": "Gateway Rate Limit & Redis",
+  "tags": ["gateway", "ratelimit", "redis"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "editable": false,
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "replica",
+        "label": "Replica",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "query": "label_values(gateway_ratelimit_decisions_total, instance)",
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".*",
+        "current": { "selected": true, "text": "All", "value": "$__all" },
+        "refresh": 2
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Rate-Limit Decisions by Result & Source",
+      "description": "Per-second rate-limit evaluations grouped by decision outcome and backend source (redis, local, lease, fail_open).",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "reqps" } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (result, source) (rate(gateway_ratelimit_decisions_total{instance=~\"$replica\"}[$__rate_interval]))",
+          "legendFormat": "{{result}} ({{source}})"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Rate-Limit Decisions by Policy",
+      "description": "Allow/deny rates broken down by configured rate-limit policy identifier.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "reqps" } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (policy, result) (rate(gateway_ratelimit_decisions_total{instance=~\"$replica\"}[$__rate_interval]))",
+          "legendFormat": "{{policy}} {{result}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Rate-Limit Decision Latency (p50 / p99)",
+      "description": "Limiter evaluation latency quantiles grouped by evaluation source.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 8, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.50, sum by (le, source) (rate(gateway_ratelimit_decision_duration_seconds_bucket{instance=~\"$replica\"}[$__rate_interval])))",
+          "legendFormat": "p50 {{source}}"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.99, sum by (le, source) (rate(gateway_ratelimit_decision_duration_seconds_bucket{instance=~\"$replica\"}[$__rate_interval])))",
+          "legendFormat": "p99 {{source}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Redis Operation Latency (p95 / p99)",
+      "description": "Redis command and Lua evaluation round-trip latency quantiles by operation type.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 8, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, op) (rate(gateway_redis_operation_duration_seconds_bucket{instance=~\"$replica\"}[$__rate_interval])))",
+          "legendFormat": "p95 {{op}}"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.99, sum by (le, op) (rate(gateway_redis_operation_duration_seconds_bucket{instance=~\"$replica\"}[$__rate_interval])))",
+          "legendFormat": "p99 {{op}}"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Redis Detector State by Replica",
+      "description": "Shared health detector state per gateway replica (0 = healthy, 1 = degraded).",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 16, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "short", "min": 0, "max": 1 } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (instance) (gateway_redis_state{instance=~\"$replica\"})",
+          "legendFormat": "{{instance}}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Redis Transitions & Recovery Probes",
+      "description": "Health detector state transitions and gated recovery probe outcomes.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 16, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "ops" } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (to) (rate(gateway_redis_state_transitions_total{instance=~\"$replica\"}[$__rate_interval]))",
+          "legendFormat": "transition -> {{to}}"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (result) (rate(gateway_redis_probes_total{instance=~\"$replica\"}[$__rate_interval]))",
+          "legendFormat": "probe {{result}}"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Redis Pool Connections & Consecutive Failures",
+      "description": "Gateway Redis connection pool active/idle counts and detector consecutive failure counter.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 24, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "short" } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (state) (gateway_redis_pool_conns{instance=~\"$replica\"})",
+          "legendFormat": "conns {{state}}"
+        },
+        {
+          "refId": "B",
+          "expr": "max by (instance) (gateway_redis_consecutive_failures{instance=~\"$replica\"})",
+          "legendFormat": "failures {{instance}}"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Redis Exporter Commands/sec",
+      "description": "Server-side Redis commands per second scraped from redis_exporter grouped by command.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 24, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "ops" } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (cmd) (rate(redis_commands_total[$__rate_interval]))",
+          "legendFormat": "{{cmd}}"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Redis Memory Used",
+      "description": "Total bytes allocated by Redis reported by redis_exporter.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 32, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "bytes" } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "redis_memory_used_bytes",
+          "legendFormat": "used_memory"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Redis Connected Clients & Up",
+      "description": "Active client connections and exporter liveness (redis_up) from redis_exporter.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 32, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "short" } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "redis_connected_clients",
+          "legendFormat": "connected_clients"
+        },
+        {
+          "refId": "B",
+          "expr": "redis_up",
+          "legendFormat": "redis_up"
+        }
+      ]
+    }
+  ]
+}

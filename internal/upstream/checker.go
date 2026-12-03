@@ -174,7 +174,7 @@ func (c *Checker) runInstance(ctx context.Context, poolName string, inst *Instan
 			ctx,
 			"health probe completed",
 			slog.String("pool", poolName),
-			slog.String("instance", inst.URL.String()),
+			slog.String("upstream", inst.URL.String()),
 			slog.Bool("ok", ok),
 			slog.String("reason", reason),
 		)
@@ -190,7 +190,7 @@ func (c *Checker) runInstance(ctx context.Context, poolName string, inst *Instan
 						ctx,
 						"instance became healthy",
 						slog.String("pool", poolName),
-						slog.String("instance", inst.URL.String()),
+						slog.String("upstream", inst.URL.String()),
 						slog.String("reason", reason),
 					)
 				}
@@ -208,7 +208,7 @@ func (c *Checker) runInstance(ctx context.Context, poolName string, inst *Instan
 					ctx,
 					"instance became unhealthy",
 					slog.String("pool", poolName),
-					slog.String("instance", inst.URL.String()),
+					slog.String("upstream", inst.URL.String()),
 					slog.String("reason", reason),
 				)
 			}

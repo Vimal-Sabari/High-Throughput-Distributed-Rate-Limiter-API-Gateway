@@ -21,12 +21,13 @@ var preUpstreamDurationBuckets = []float64{
 }
 
 type httpMetrics struct {
-	requestsTotal       *prometheus.CounterVec
-	requestDuration     *prometheus.HistogramVec
-	inFlight            prometheus.Gauge
-	outcomesTotal       *prometheus.CounterVec
-	preUpstreamDuration *prometheus.HistogramVec
-	panicsTotal         prometheus.Counter
+	requestsTotal            *prometheus.CounterVec
+	requestDuration          *prometheus.HistogramVec
+	inFlight                 prometheus.Gauge
+	outcomesTotal            *prometheus.CounterVec
+	preUpstreamDuration      *prometheus.HistogramVec
+	panicsTotal              prometheus.Counter
+	accessLogSuppressedTotal *prometheus.CounterVec
 }
 
 func newHTTPMetrics(reg prometheus.Registerer) *httpMetrics {
@@ -57,6 +58,10 @@ func newHTTPMetrics(reg prometheus.Registerer) *httpMetrics {
 			Name: "gateway_panics_total",
 			Help: "Total downstream handler panics recovered by Recover middleware (excluding http.ErrAbortHandler).",
 		}),
+		accessLogSuppressedTotal: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "gateway_access_log_suppressed_total",
+			Help: "Total error access-log records suppressed by per-outcome GATEWAY_ACCESS_LOG_MAX_PER_SECOND rate caps.",
+		}, []string{"outcome"}),
 	}
 	reg.MustRegister(
 		m.requestsTotal,
@@ -65,6 +70,7 @@ func newHTTPMetrics(reg prometheus.Registerer) *httpMetrics {
 		m.outcomesTotal,
 		m.preUpstreamDuration,
 		m.panicsTotal,
+		m.accessLogSuppressedTotal,
 	)
 	return m
 }
@@ -91,6 +97,18 @@ func (r *Registry) IncPanic() {
 		return
 	}
 	r.httpM.panicsTotal.Inc()
+}
+
+// IncAccessLogSuppressed increments gateway_access_log_suppressed_total for outcome when
+// an error access log line is dropped by the per-outcome volume cap.
+func (r *Registry) IncAccessLogSuppressed(outcome reqinfo.Outcome) {
+	if r == nil || r.httpM == nil {
+		return
+	}
+	if outcome == "" {
+		outcome = reqinfo.OutcomeUnknown
+	}
+	r.httpM.accessLogSuppressedTotal.WithLabelValues(string(outcome)).Inc()
 }
 
 // ObserveHTTPRequest records normalized route, method, status class, duration, terminal outcome,

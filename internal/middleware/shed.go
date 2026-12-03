@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/logging"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/overload"
 	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/reqinfo"
 )
@@ -64,6 +65,7 @@ func serveWithLimiter(
 	if err != nil {
 		info := reqinfo.FromContext(r.Context())
 		reqID := RequestIDFromContext(r.Context())
+		reqLogger := logging.FromContext(r.Context(), logger)
 		switch {
 		case errors.Is(err, overload.ErrShed):
 			if shedErrorCode == "pool_overloaded" {
@@ -71,32 +73,29 @@ func serveWithLimiter(
 			} else {
 				info.SetOutcome(reqinfo.OutcomeShedOverloaded)
 			}
-			logger.WarnContext(
+			reqLogger.WarnContext(
 				r.Context(),
 				"request shed by concurrency limiter",
 				slog.String("error_code", shedErrorCode),
 				slog.String("pool", poolName),
-				slog.String("request_id", reqID),
 			)
 			w.Header().Set("Retry-After", "1")
 			writeJSONError(w, http.StatusServiceUnavailable, shedErrorCode, reqID)
 		case errors.Is(err, overload.ErrQueueTimeout):
 			info.SetOutcome(reqinfo.OutcomeShedQueueTimeout)
-			logger.WarnContext(
+			reqLogger.WarnContext(
 				r.Context(),
 				"request timed out waiting in overload queue",
 				slog.String("pool", poolName),
-				slog.String("request_id", reqID),
 			)
 			w.Header().Set("Retry-After", "1")
 			writeJSONError(w, http.StatusServiceUnavailable, "queue_timeout", reqID)
 		default:
 			info.SetOutcome(reqinfo.OutcomeClientCanceled)
-			logger.DebugContext(
+			reqLogger.DebugContext(
 				r.Context(),
 				"request canceled while waiting for concurrency slot",
 				slog.String("pool", poolName),
-				slog.String("request_id", reqID),
 			)
 		}
 		return

@@ -5,7 +5,10 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"log/slog"
 	"net/http"
+
+	"github.com/Vimal-Sabari/High-Throughput-Distributed-Rate-Limiter-API-Gateway/internal/logging"
 )
 
 // RequestIDHeader is the HTTP header carrying the correlation identifier.
@@ -25,6 +28,12 @@ func RequestIDFromContext(ctx context.Context) string {
 // RequestID validates an inbound X-Request-ID header or generates a fresh 128-bit hex ID.
 // It sets the ID on the response, the outbound request headers, and the request context.
 func RequestID() func(http.Handler) http.Handler {
+	return RequestIDWithLogger(nil)
+}
+
+// RequestIDWithLogger behaves like RequestID and also attaches a request-scoped *slog.Logger
+// carrying request_id (and any instance attributes on baseLogger) onto the request context.
+func RequestIDWithLogger(baseLogger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			id := r.Header.Get(RequestIDHeader)
@@ -35,6 +44,9 @@ func RequestID() func(http.Handler) http.Handler {
 			w.Header().Set(RequestIDHeader, id)
 
 			ctx := context.WithValue(r.Context(), requestIDKey{}, id)
+			if baseLogger != nil {
+				ctx = logging.NewContext(ctx, baseLogger.With(slog.String("request_id", id)))
+			}
 			r2 := r.WithContext(ctx)
 			r2.Header = r.Header.Clone()
 			r2.Header.Set(RequestIDHeader, id)

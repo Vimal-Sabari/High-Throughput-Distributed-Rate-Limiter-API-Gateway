@@ -16,7 +16,7 @@ type buildCollector struct {
 func newBuildCollector(version string) *buildCollector {
 	goVer := runtime.Version()
 	if version == "" {
-		version = resolveVersion()
+		version = ResolveVersion()
 	}
 	return &buildCollector{
 		version:   version,
@@ -29,7 +29,8 @@ func newBuildCollector(version string) *buildCollector {
 	}
 }
 
-func resolveVersion() string {
+// ResolveVersion returns the module version or VCS revision embedded at build time, falling back to "dev".
+func ResolveVersion() string {
 	bi, ok := debug.ReadBuildInfo()
 	if !ok {
 		return "dev"
