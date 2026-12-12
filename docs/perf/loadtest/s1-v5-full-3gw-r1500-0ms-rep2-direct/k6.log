@@ -1,0 +1,282 @@
+ Container gateway-loadtest-k6 Creating 
+ Container gateway-loadtest-k6 Created 
+
+         /\      Grafana   /‾‾/  
+    /\  /  \     |\  __   /  /   
+   /  \/    \    | |/ /  /   ‾‾\ 
+  /          \   |   (  |  (‾)  |
+ / __________ \  |_|\_\  \_____/ 
+
+
+     execution: local
+        script: /loadtest/k6/scenarios/overhead.js
+        output: -
+
+     scenarios: (100.00%) 2 scenarios, 360 max VUs, 55s max duration (incl. graceful stop):
+              * warmup: 1500.00 iterations/s for 20s (maxVUs: 90-180, gracefulStop: 5s)
+              * measure: 1500.00 iterations/s for 30s (maxVUs: 90-180, startTime: 20s, gracefulStop: 5s)
+
+
+running (01.0s), 000/180 VUs, 1425 complete and 0 interrupted iterations
+warmup    [   5% ] 000/090 VUs  00.9s/20s  1500.00 iters/s
+measure • [   0% ] waiting      19.0s     
+
+running (02.0s), 000/180 VUs, 2925 complete and 0 interrupted iterations
+warmup    [  10% ] 000/090 VUs  02.0s/20s  1500.00 iters/s
+measure • [   0% ] waiting      18.0s     
+
+running (03.0s), 001/180 VUs, 4424 complete and 0 interrupted iterations
+warmup    [  15% ] 001/090 VUs  03.0s/20s  1500.00 iters/s
+measure • [   0% ] waiting      17.0s     
+
+running (04.0s), 001/180 VUs, 5924 complete and 0 interrupted iterations
+warmup    [  20% ] 001/090 VUs  03.9s/20s  1500.00 iters/s
+measure • [   0% ] waiting      16.0s     
+
+running (05.0s), 001/180 VUs, 7424 complete and 0 interrupted iterations
+warmup    [  25% ] 001/090 VUs  05.0s/20s  1500.00 iters/s
+measure • [   0% ] waiting      15.0s     
+
+running (06.0s), 000/180 VUs, 8924 complete and 0 interrupted iterations
+warmup    [  30% ] 000/090 VUs  06.0s/20s  1500.00 iters/s
+measure • [   0% ] waiting      14.0s     
+
+running (07.0s), 000/180 VUs, 10425 complete and 0 interrupted iterations
+warmup    [  35% ] 000/090 VUs  07.0s/20s  1500.00 iters/s
+measure • [   0% ] waiting      13.0s     
+
+running (08.0s), 002/180 VUs, 11924 complete and 0 interrupted iterations
+warmup    [  40% ] 002/090 VUs  08.0s/20s  1500.00 iters/s
+measure • [   0% ] waiting      12.0s     
+
+running (09.0s), 001/180 VUs, 13425 complete and 0 interrupted iterations
+warmup    [  45% ] 001/090 VUs  09.0s/20s  1500.00 iters/s
+measure • [   0% ] waiting      11.0s     
+
+running (10.0s), 000/180 VUs, 14925 complete and 0 interrupted iterations
+warmup    [  50% ] 000/090 VUs  09.9s/20s  1500.00 iters/s
+measure • [   0% ] waiting      10.0s     
+
+running (11.0s), 001/180 VUs, 16424 complete and 0 interrupted iterations
+warmup    [  55% ] 001/090 VUs  11.0s/20s  1500.00 iters/s
+measure • [   0% ] waiting      09.0s     
+
+running (12.0s), 001/180 VUs, 17924 complete and 0 interrupted iterations
+warmup    [  60% ] 001/090 VUs  12.0s/20s  1500.00 iters/s
+measure • [   0% ] waiting      08.0s     
+
+running (13.0s), 001/180 VUs, 19425 complete and 0 interrupted iterations
+warmup    [  65% ] 001/090 VUs  13.0s/20s  1500.00 iters/s
+measure • [   0% ] waiting      07.0s     
+
+running (13.9s), 000/180 VUs, 20925 complete and 0 interrupted iterations
+warmup    [  70% ] 000/090 VUs  14.0s/20s  1500.00 iters/s
+measure • [   0% ] waiting      06.0s     
+
+running (14.9s), 000/180 VUs, 22424 complete and 0 interrupted iterations
+warmup    [  75% ] 000/090 VUs  15.0s/20s  1500.00 iters/s
+measure • [   0% ] waiting      05.0s     
+
+running (15.9s), 001/180 VUs, 23925 complete and 0 interrupted iterations
+warmup    [  80% ] 001/090 VUs  16.0s/20s  1500.00 iters/s
+measure • [   0% ] waiting      04.0s     
+
+running (16.9s), 000/180 VUs, 25424 complete and 0 interrupted iterations
+warmup    [  85% ] 000/090 VUs  17.0s/20s  1500.00 iters/s
+measure • [   0% ] waiting      03.0s     
+
+running (17.9s), 001/180 VUs, 26925 complete and 0 interrupted iterations
+warmup    [  90% ] 001/090 VUs  18.0s/20s  1500.00 iters/s
+measure • [   0% ] waiting      02.0s     
+
+running (18.9s), 002/180 VUs, 28424 complete and 0 interrupted iterations
+warmup    [  95% ] 002/090 VUs  19.0s/20s  1500.00 iters/s
+measure • [   0% ] waiting      01.0s     
+
+running (19.9s), 002/180 VUs, 29924 complete and 0 interrupted iterations
+warmup    [ 100% ] 002/090 VUs  20.0s/20s  1500.00 iters/s
+measure • [   0% ] waiting      00.0s     
+
+running (20.9s), 000/180 VUs, 31423 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 000/090 VUs  20s        1500.00 iters/s
+measure   [   3% ] 000/090 VUs  01.0s/30s  1500.00 iters/s
+
+running (21.9s), 000/180 VUs, 32923 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 000/090 VUs  20s        1500.00 iters/s
+measure   [   7% ] 000/090 VUs  02.0s/30s  1500.00 iters/s
+
+running (22.9s), 002/180 VUs, 34422 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 000/090 VUs  20s        1500.00 iters/s
+measure   [  10% ] 002/090 VUs  02.9s/30s  1500.00 iters/s
+
+running (23.9s), 002/180 VUs, 35923 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 000/090 VUs  20s        1500.00 iters/s
+measure   [  13% ] 002/090 VUs  04.0s/30s  1500.00 iters/s
+
+running (24.9s), 002/180 VUs, 37422 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 000/090 VUs  20s        1500.00 iters/s
+measure   [  16% ] 002/090 VUs  04.9s/30s  1500.00 iters/s
+
+running (25.9s), 000/180 VUs, 38923 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 000/090 VUs  20s        1500.00 iters/s
+measure   [  20% ] 000/090 VUs  06.0s/30s  1500.00 iters/s
+
+running (26.9s), 000/180 VUs, 40424 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 000/090 VUs  20s        1500.00 iters/s
+measure   [  23% ] 000/090 VUs  06.9s/30s  1500.00 iters/s
+
+running (27.9s), 000/180 VUs, 41922 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 000/090 VUs  20s        1500.00 iters/s
+measure   [  26% ] 000/090 VUs  07.9s/30s  1500.00 iters/s
+
+running (28.9s), 000/180 VUs, 43422 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 000/090 VUs  20s        1500.00 iters/s
+measure   [  30% ] 000/090 VUs  08.9s/30s  1500.00 iters/s
+
+running (29.9s), 000/180 VUs, 44923 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 000/090 VUs  20s        1500.00 iters/s
+measure   [  33% ] 000/090 VUs  09.9s/30s  1500.00 iters/s
+
+running (30.9s), 000/180 VUs, 46422 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 000/090 VUs  20s        1500.00 iters/s
+measure   [  36% ] 000/090 VUs  10.9s/30s  1500.00 iters/s
+
+running (31.9s), 000/180 VUs, 47924 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 000/090 VUs  20s        1500.00 iters/s
+measure   [  40% ] 000/090 VUs  12.0s/30s  1500.00 iters/s
+
+running (32.9s), 002/180 VUs, 49422 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 000/090 VUs  20s        1500.00 iters/s
+measure   [  43% ] 002/090 VUs  12.9s/30s  1500.00 iters/s
+
+running (33.9s), 001/180 VUs, 50923 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 000/090 VUs  20s        1500.00 iters/s
+measure   [  46% ] 001/090 VUs  13.9s/30s  1500.00 iters/s
+
+running (34.9s), 002/180 VUs, 52423 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 000/090 VUs  20s        1500.00 iters/s
+measure   [  50% ] 002/090 VUs  15.0s/30s  1500.00 iters/s
+
+running (35.9s), 002/180 VUs, 53922 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 000/090 VUs  20s        1500.00 iters/s
+measure   [  53% ] 002/090 VUs  15.9s/30s  1500.00 iters/s
+
+running (36.9s), 002/180 VUs, 55422 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 000/090 VUs  20s        1500.00 iters/s
+measure   [  56% ] 002/090 VUs  16.9s/30s  1500.00 iters/s
+
+running (37.9s), 000/180 VUs, 56923 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 000/090 VUs  20s        1500.00 iters/s
+measure   [  60% ] 001/090 VUs  18.0s/30s  1500.00 iters/s
+
+running (38.9s), 000/180 VUs, 58424 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 000/090 VUs  20s        1500.00 iters/s
+measure   [  63% ] 000/090 VUs  18.9s/30s  1500.00 iters/s
+
+running (39.9s), 000/180 VUs, 59924 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 000/090 VUs  20s        1500.00 iters/s
+measure   [  66% ] 000/090 VUs  19.9s/30s  1500.00 iters/s
+
+running (40.9s), 002/180 VUs, 61422 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 000/090 VUs  20s        1500.00 iters/s
+measure   [  70% ] 002/090 VUs  20.9s/30s  1500.00 iters/s
+
+running (41.9s), 000/180 VUs, 62923 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 000/090 VUs  20s        1500.00 iters/s
+measure   [  73% ] 000/090 VUs  22.0s/30s  1500.00 iters/s
+
+running (42.9s), 000/180 VUs, 64422 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 000/090 VUs  20s        1500.00 iters/s
+measure   [  76% ] 000/090 VUs  22.9s/30s  1500.00 iters/s
+
+running (43.9s), 002/180 VUs, 65922 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 000/090 VUs  20s        1500.00 iters/s
+measure   [  80% ] 002/090 VUs  23.9s/30s  1500.00 iters/s
+
+running (44.9s), 000/180 VUs, 67424 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 000/090 VUs  20s        1500.00 iters/s
+measure   [  83% ] 000/090 VUs  25.0s/30s  1500.00 iters/s
+
+running (45.9s), 001/180 VUs, 68922 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 000/090 VUs  20s        1500.00 iters/s
+measure   [  86% ] 001/090 VUs  25.9s/30s  1500.00 iters/s
+
+running (46.9s), 000/180 VUs, 70424 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 000/090 VUs  20s        1500.00 iters/s
+measure   [  90% ] 000/090 VUs  27.0s/30s  1500.00 iters/s
+
+running (47.9s), 001/180 VUs, 71923 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 000/090 VUs  20s        1500.00 iters/s
+measure   [  93% ] 001/090 VUs  28.0s/30s  1500.00 iters/s
+
+running (48.9s), 002/180 VUs, 73422 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 000/090 VUs  20s        1500.00 iters/s
+measure   [  96% ] 002/090 VUs  28.9s/30s  1500.00 iters/s
+
+running (49.9s), 001/180 VUs, 74923 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 000/090 VUs  20s        1500.00 iters/s
+measure   [ 100% ] 001/090 VUs  30.0s/30s  1500.00 iters/s
+
+
+  █ THRESHOLDS 
+
+    checks{phase:measure}
+    ✓ 'rate>=0' rate=100.00%
+
+    dropped_iterations{scenario:measure}
+    ✓ 'count==0' count=0
+
+    http_req_duration{phase:measure}
+    ✓ 'p(99)<60000' p(99)=432.63µs
+
+    http_req_failed{phase:measure}
+    ✓ 'rate==0' rate=0.00%
+
+    http_reqs{phase:measure}
+    ✓ 'count>=0' count=45001
+
+    lt_status_429
+    ✓ 'count==0' count=0
+
+
+  █ TOTAL RESULTS 
+
+    checks_total.......: 75000   1500.044761/s
+    checks_succeeded...: 100.00% 75000 out of 75000
+    checks_failed......: 0.00%   0 out of 75000
+
+    ✓ status is 200
+
+    CUSTOM
+    lt_measure_duration_ms.........: min=46.09µs avg=176.27µs med=164.99µs p(50)=164.99µs p(90)=222.42µs p(95)=256.34µs p(99)=432.63µs max=2.39ms
+    lt_measure_reqs................: 45001  900.046857/s
+    lt_status_2xx..................: 45001  900.046857/s
+    lt_status_429..................: 0      0/s
+
+    HTTP
+    http_req_duration..............: min=46.09µs avg=177.48µs med=166.05µs p(50)=166.05µs p(90)=225µs    p(95)=261.13µs p(99)=438.3µs  max=7.02ms
+      { expected_response:true }...: min=46.09µs avg=177.48µs med=166.05µs p(50)=166.05µs p(90)=225µs    p(95)=261.13µs p(99)=438.3µs  max=7.02ms
+      { phase:measure }............: min=46.09µs avg=176.27µs med=164.99µs p(50)=164.99µs p(90)=222.42µs p(95)=256.34µs p(99)=432.63µs max=2.39ms
+    http_req_failed................: 0.00%  0 out of 75000
+      { phase:measure }............: 0.00%  0 out of 45001
+    http_reqs......................: 75000  1500.044761/s
+      { phase:measure }............: 45001  900.046857/s
+
+    EXECUTION
+    dropped_iterations.............: 0      0/s
+      { scenario:measure }.........: 0      0/s
+    iteration_duration.............: min=83.32µs avg=254.29µs med=237.3µs  p(50)=237.3µs  p(90)=309.66µs p(95)=358.39µs p(99)=596.29µs max=28.4ms
+    iterations.....................: 75000  1500.044761/s
+    vus............................: 0      min=0          max=2  
+    vus_max........................: 180    min=180        max=180
+
+    NETWORK
+    data_received..................: 28 MB  560 kB/s
+    data_sent......................: 7.1 MB 143 kB/s
+
+
+
+
+running (50.0s), 000/180 VUs, 75000 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 000/090 VUs  20s  1500.00 iters/s
+measure ✓ [ 100% ] 000/090 VUs  30s  1500.00 iters/s

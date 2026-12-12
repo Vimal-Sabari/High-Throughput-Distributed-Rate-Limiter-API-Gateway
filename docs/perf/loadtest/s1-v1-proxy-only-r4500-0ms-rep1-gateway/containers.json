@@ -1,0 +1,1962 @@
+[
+    {
+        "Id": "76bd67d656c69e2d22b4cbd12f839bf782eb2e4bb1740a7a5b6087b50f61046c",
+        "Created": "2026-12-12T07:48:06.922244949Z",
+        "Path": "docker-entrypoint.sh",
+        "Args": [
+            "redis-server",
+            "--appendonly",
+            "no",
+            "--save",
+            ""
+        ],
+        "State": {
+            "Status": "running",
+            "Running": true,
+            "Paused": false,
+            "Restarting": false,
+            "OOMKilled": false,
+            "Dead": false,
+            "Pid": 12627,
+            "ExitCode": 0,
+            "Error": "",
+            "StartedAt": "2026-12-12T07:48:15.81020666Z",
+            "FinishedAt": "0001-01-01T00:00:00Z",
+            "Health": {
+                "Status": "healthy",
+                "FailingStreak": 0,
+                "Log": [
+                    {
+                        "Start": "2026-12-12T08:08:00.653341133Z",
+                        "End": "2026-12-12T08:08:00.686503938Z",
+                        "ExitCode": 0,
+                        "Output": "PONG\n"
+                    },
+                    {
+                        "Start": "2026-12-12T08:08:02.687112185Z",
+                        "End": "2026-12-12T08:08:02.719224639Z",
+                        "ExitCode": 0,
+                        "Output": "PONG\n"
+                    },
+                    {
+                        "Start": "2026-12-12T08:08:04.719849966Z",
+                        "End": "2026-12-12T08:08:04.744256449Z",
+                        "ExitCode": 0,
+                        "Output": "PONG\n"
+                    },
+                    {
+                        "Start": "2026-12-12T08:08:06.744870801Z",
+                        "End": "2026-12-12T08:08:06.770167151Z",
+                        "ExitCode": 0,
+                        "Output": "PONG\n"
+                    },
+                    {
+                        "Start": "2026-12-12T08:08:08.77093336Z",
+                        "End": "2026-12-12T08:08:08.7966697Z",
+                        "ExitCode": 0,
+                        "Output": "PONG\n"
+                    }
+                ]
+            }
+        },
+        "Image": "sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+        "ResolvConfPath": "/var/lib/docker/containers/76bd67d656c69e2d22b4cbd12f839bf782eb2e4bb1740a7a5b6087b50f61046c/resolv.conf",
+        "HostnamePath": "/var/lib/docker/containers/76bd67d656c69e2d22b4cbd12f839bf782eb2e4bb1740a7a5b6087b50f61046c/hostname",
+        "HostsPath": "/var/lib/docker/containers/76bd67d656c69e2d22b4cbd12f839bf782eb2e4bb1740a7a5b6087b50f61046c/hosts",
+        "LogPath": "/var/lib/docker/containers/76bd67d656c69e2d22b4cbd12f839bf782eb2e4bb1740a7a5b6087b50f61046c/76bd67d656c69e2d22b4cbd12f839bf782eb2e4bb1740a7a5b6087b50f61046c-json.log",
+        "Name": "/gateway-dev-redis",
+        "RestartCount": 0,
+        "Driver": "overlayfs",
+        "Platform": "linux",
+        "MountLabel": "",
+        "ProcessLabel": "",
+        "AppArmorProfile": "",
+        "ExecIDs": null,
+        "HostConfig": {
+            "Binds": null,
+            "ContainerIDFile": "",
+            "LogConfig": {
+                "Type": "json-file",
+                "Config": {}
+            },
+            "NetworkMode": "compose_loadtest",
+            "PortBindings": {
+                "6379/tcp": [
+                    {
+                        "HostIp": "",
+                        "HostPort": "6379"
+                    }
+                ]
+            },
+            "RestartPolicy": {
+                "Name": "no",
+                "MaximumRetryCount": 0
+            },
+            "AutoRemove": false,
+            "VolumeDriver": "",
+            "VolumesFrom": null,
+            "ConsoleSize": [
+                0,
+                0
+            ],
+            "CapAdd": null,
+            "CapDrop": null,
+            "CgroupnsMode": "private",
+            "Dns": null,
+            "DnsOptions": null,
+            "DnsSearch": null,
+            "ExtraHosts": [],
+            "GroupAdd": null,
+            "IpcMode": "private",
+            "Cgroup": "",
+            "Links": null,
+            "OomScoreAdj": 0,
+            "PidMode": "",
+            "Privileged": false,
+            "PublishAllPorts": false,
+            "ReadonlyRootfs": false,
+            "SecurityOpt": null,
+            "UTSMode": "",
+            "UsernsMode": "",
+            "ShmSize": 67108864,
+            "Runtime": "runc",
+            "Isolation": "",
+            "CpuShares": 0,
+            "Memory": 536870912,
+            "NanoCpus": 1500000000,
+            "CgroupParent": "",
+            "BlkioWeight": 0,
+            "BlkioWeightDevice": null,
+            "BlkioDeviceReadBps": null,
+            "BlkioDeviceWriteBps": null,
+            "BlkioDeviceReadIOps": null,
+            "BlkioDeviceWriteIOps": null,
+            "CpuPeriod": 0,
+            "CpuQuota": 0,
+            "CpuRealtimePeriod": 0,
+            "CpuRealtimeRuntime": 0,
+            "CpusetCpus": "",
+            "CpusetMems": "",
+            "Devices": null,
+            "DeviceCgroupRules": null,
+            "DeviceRequests": null,
+            "MemoryReservation": 0,
+            "MemorySwap": 1073741824,
+            "MemorySwappiness": null,
+            "OomKillDisable": null,
+            "PidsLimit": null,
+            "Ulimits": null,
+            "CpuCount": 0,
+            "CpuPercent": 0,
+            "IOMaximumIOps": 0,
+            "IOMaximumBandwidth": 0,
+            "Mounts": [
+                {
+                    "Type": "volume",
+                    "Source": "3cd938e2ac5e8bc5ce4ffa7ae9b87a103201cc3fdf279fc01aa1646bf6b368ed",
+                    "Target": "/data"
+                }
+            ],
+            "MaskedPaths": [
+                "/proc/acpi",
+                "/proc/asound",
+                "/proc/interrupts",
+                "/proc/kcore",
+                "/proc/keys",
+                "/proc/latency_stats",
+                "/proc/sched_debug",
+                "/proc/scsi",
+                "/proc/timer_list",
+                "/proc/timer_stats",
+                "/sys/devices/virtual/powercap",
+                "/sys/firmware"
+            ],
+            "ReadonlyPaths": [
+                "/proc/bus",
+                "/proc/fs",
+                "/proc/irq",
+                "/proc/sys",
+                "/proc/sysrq-trigger"
+            ]
+        },
+        "Storage": {
+            "RootFS": {
+                "Snapshot": {
+                    "Name": "overlayfs"
+                }
+            }
+        },
+        "Mounts": [
+            {
+                "Type": "volume",
+                "Name": "3cd938e2ac5e8bc5ce4ffa7ae9b87a103201cc3fdf279fc01aa1646bf6b368ed",
+                "Source": "/var/lib/docker/volumes/3cd938e2ac5e8bc5ce4ffa7ae9b87a103201cc3fdf279fc01aa1646bf6b368ed/_data",
+                "Destination": "/data",
+                "Driver": "local",
+                "Mode": "z",
+                "RW": true,
+                "Propagation": ""
+            }
+        ],
+        "Config": {
+            "Hostname": "76bd67d656c6",
+            "Domainname": "",
+            "User": "",
+            "AttachStdin": false,
+            "AttachStdout": true,
+            "AttachStderr": true,
+            "ExposedPorts": {
+                "6379/tcp": {}
+            },
+            "Tty": false,
+            "OpenStdin": false,
+            "StdinOnce": false,
+            "Env": [
+                "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                "REDIS_VERSION=7.4.12"
+            ],
+            "Cmd": [
+                "redis-server",
+                "--appendonly",
+                "no",
+                "--save",
+                ""
+            ],
+            "Healthcheck": {
+                "Test": [
+                    "CMD",
+                    "redis-cli",
+                    "ping"
+                ],
+                "Interval": 2000000000,
+                "Timeout": 2000000000,
+                "Retries": 15
+            },
+            "Image": "redis:7.4-alpine",
+            "Volumes": {
+                "/data": {}
+            },
+            "WorkingDir": "/data",
+            "Entrypoint": [
+                "docker-entrypoint.sh"
+            ],
+            "Labels": {
+                "com.docker.compose.config-hash": "d64c04e1e6f666296a998099d92faa0184b2a5c3ac828ba05d898a1f8ff002f1",
+                "com.docker.compose.container-number": "1",
+                "com.docker.compose.depends_on": "",
+                "com.docker.compose.image": "sha256:e4ee3e03ce8f75471f40937a7c6b2b0e500390b6812fcdf5cb32c01295ded446",
+                "com.docker.compose.oneoff": "False",
+                "com.docker.compose.project": "compose",
+                "com.docker.compose.project.config_files": "D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\deployments\\compose\\docker-compose.yml,D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\deployments\\compose\\docker-compose.observability.yml,D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\deployments\\compose\\docker-compose.loadtest.yml",
+                "com.docker.compose.project.working_dir": "D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\deployments\\compose",
+                "com.docker.compose.replace": "gateway-dev-redis",
+                "com.docker.compose.service": "redis",
+                "com.docker.compose.version": "5.5.1"
+            }
+        },
+        "NetworkSettings": {
+            "SandboxID": "2e9b2f7517fbbc0c0ac11dcc001fb08be93c40a066cf4f8f51ffe6a42c53fa2a",
+            "SandboxKey": "/var/run/docker/netns/2e9b2f7517fb",
+            "Ports": {
+                "6379/tcp": [
+                    {
+                        "HostIp": "0.0.0.0",
+                        "HostPort": "6379"
+                    },
+                    {
+                        "HostIp": "::",
+                        "HostPort": "6379"
+                    }
+                ]
+            },
+            "Networks": {
+                "compose_loadtest": {
+                    "IPAMConfig": null,
+                    "Links": null,
+                    "Aliases": [
+                        "gateway-dev-redis",
+                        "redis"
+                    ],
+                    "DriverOpts": null,
+                    "GwPriority": 0,
+                    "NetworkID": "d8636b2c17721d5b3dc0aea790e663c7afd22cee13990a33cf4fa68572a7b3f7",
+                    "EndpointID": "8c63d74cf99c00d5128298e7ea2bd732a693d6d54b0692d997cfe36cd657119c",
+                    "Gateway": "172.28.0.1",
+                    "IPAddress": "172.28.0.3",
+                    "MacAddress": "be:69:53:fd:b2:95",
+                    "IPPrefixLen": 16,
+                    "IPv6Gateway": "",
+                    "GlobalIPv6Address": "",
+                    "GlobalIPv6PrefixLen": 0,
+                    "DNSNames": [
+                        "gateway-dev-redis",
+                        "redis",
+                        "76bd67d656c6"
+                    ]
+                }
+            }
+        },
+        "ImageManifestDescriptor": {
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "digest": "sha256:e4ee3e03ce8f75471f40937a7c6b2b0e500390b6812fcdf5cb32c01295ded446",
+            "size": 2287,
+            "annotations": {
+                "com.docker.official-images.bashbrew.arch": "amd64",
+                "org.opencontainers.image.base.digest": "sha256:9db2934886712d877c932e07249c75a59e6ca27adfbccc05261987a17bef2d63",
+                "org.opencontainers.image.base.name": "alpine:3.22",
+                "org.opencontainers.image.created": "2026-11-09T20:08:26Z",
+                "org.opencontainers.image.revision": "346d38e447b5f2266de15081b60f952448c93594",
+                "org.opencontainers.image.source": "https://github.com/redis/docker-library-redis.git#346d38e447b5f2266de15081b60f952448c93594:alpine",
+                "org.opencontainers.image.url": "https://hub.docker.com/_/redis",
+                "org.opencontainers.image.version": "7.4.12-alpine"
+            },
+            "platform": {
+                "architecture": "amd64",
+                "os": "linux"
+            }
+        }
+    },
+    {
+        "Id": "25a21bcacea271167dd9efa9a06164681d090b9087e831f68e8342c1bf92ccce",
+        "Created": "2026-12-12T07:48:06.87160741Z",
+        "Path": "/usr/local/bin/mockbackend",
+        "Args": [
+            "-addr",
+            ":9000"
+        ],
+        "State": {
+            "Status": "running",
+            "Running": true,
+            "Paused": false,
+            "Restarting": false,
+            "OOMKilled": false,
+            "Dead": false,
+            "Pid": 12556,
+            "ExitCode": 0,
+            "Error": "",
+            "StartedAt": "2026-12-12T07:48:15.643634274Z",
+            "FinishedAt": "0001-01-01T00:00:00Z",
+            "Health": {
+                "Status": "healthy",
+                "FailingStreak": 0,
+                "Log": [
+                    {
+                        "Start": "2026-12-12T08:07:58.66140058Z",
+                        "End": "2026-12-12T08:07:58.698418153Z",
+                        "ExitCode": 0,
+                        "Output": "{\"status\":\"ok\"}"
+                    },
+                    {
+                        "Start": "2026-12-12T08:08:00.698827314Z",
+                        "End": "2026-12-12T08:08:00.733019354Z",
+                        "ExitCode": 0,
+                        "Output": "{\"status\":\"ok\"}"
+                    },
+                    {
+                        "Start": "2026-12-12T08:08:02.733510169Z",
+                        "End": "2026-12-12T08:08:02.764818438Z",
+                        "ExitCode": 0,
+                        "Output": "{\"status\":\"ok\"}"
+                    },
+                    {
+                        "Start": "2026-12-12T08:08:04.766064916Z",
+                        "End": "2026-12-12T08:08:04.792592857Z",
+                        "ExitCode": 0,
+                        "Output": "{\"status\":\"ok\"}"
+                    },
+                    {
+                        "Start": "2026-12-12T08:08:06.793076793Z",
+                        "End": "2026-12-12T08:08:06.819811611Z",
+                        "ExitCode": 0,
+                        "Output": "{\"status\":\"ok\"}"
+                    }
+                ]
+            }
+        },
+        "Image": "sha256:350f2633230eb7fecb1230ba9aeba54a8ba01a4210645e38cb7ec3d4232a86f6",
+        "ResolvConfPath": "/var/lib/docker/containers/25a21bcacea271167dd9efa9a06164681d090b9087e831f68e8342c1bf92ccce/resolv.conf",
+        "HostnamePath": "/var/lib/docker/containers/25a21bcacea271167dd9efa9a06164681d090b9087e831f68e8342c1bf92ccce/hostname",
+        "HostsPath": "/var/lib/docker/containers/25a21bcacea271167dd9efa9a06164681d090b9087e831f68e8342c1bf92ccce/hosts",
+        "LogPath": "/var/lib/docker/containers/25a21bcacea271167dd9efa9a06164681d090b9087e831f68e8342c1bf92ccce/25a21bcacea271167dd9efa9a06164681d090b9087e831f68e8342c1bf92ccce-json.log",
+        "Name": "/compose-mockbackend-1",
+        "RestartCount": 0,
+        "Driver": "overlayfs",
+        "Platform": "linux",
+        "MountLabel": "",
+        "ProcessLabel": "",
+        "AppArmorProfile": "",
+        "ExecIDs": [
+            "d491c56d330a3861e7d40d23b76f7c713b0986544004e6c291fc3a3a517c98a2"
+        ],
+        "HostConfig": {
+            "Binds": null,
+            "ContainerIDFile": "",
+            "LogConfig": {
+                "Type": "json-file",
+                "Config": {}
+            },
+            "NetworkMode": "compose_loadtest",
+            "PortBindings": {
+                "9000/tcp": [
+                    {
+                        "HostIp": "127.0.0.1",
+                        "HostPort": "9000"
+                    }
+                ]
+            },
+            "RestartPolicy": {
+                "Name": "no",
+                "MaximumRetryCount": 0
+            },
+            "AutoRemove": false,
+            "VolumeDriver": "",
+            "VolumesFrom": null,
+            "ConsoleSize": [
+                0,
+                0
+            ],
+            "CapAdd": null,
+            "CapDrop": null,
+            "CgroupnsMode": "private",
+            "Dns": null,
+            "DnsOptions": null,
+            "DnsSearch": null,
+            "ExtraHosts": [],
+            "GroupAdd": null,
+            "IpcMode": "private",
+            "Cgroup": "",
+            "Links": null,
+            "OomScoreAdj": 0,
+            "PidMode": "",
+            "Privileged": false,
+            "PublishAllPorts": false,
+            "ReadonlyRootfs": false,
+            "SecurityOpt": null,
+            "UTSMode": "",
+            "UsernsMode": "",
+            "ShmSize": 67108864,
+            "Runtime": "runc",
+            "Isolation": "",
+            "CpuShares": 0,
+            "Memory": 536870912,
+            "NanoCpus": 2000000000,
+            "CgroupParent": "",
+            "BlkioWeight": 0,
+            "BlkioWeightDevice": null,
+            "BlkioDeviceReadBps": null,
+            "BlkioDeviceWriteBps": null,
+            "BlkioDeviceReadIOps": null,
+            "BlkioDeviceWriteIOps": null,
+            "CpuPeriod": 0,
+            "CpuQuota": 0,
+            "CpuRealtimePeriod": 0,
+            "CpuRealtimeRuntime": 0,
+            "CpusetCpus": "",
+            "CpusetMems": "",
+            "Devices": null,
+            "DeviceCgroupRules": null,
+            "DeviceRequests": null,
+            "MemoryReservation": 0,
+            "MemorySwap": 1073741824,
+            "MemorySwappiness": null,
+            "OomKillDisable": null,
+            "PidsLimit": null,
+            "Ulimits": null,
+            "CpuCount": 0,
+            "CpuPercent": 0,
+            "IOMaximumIOps": 0,
+            "IOMaximumBandwidth": 0,
+            "MaskedPaths": [
+                "/proc/acpi",
+                "/proc/asound",
+                "/proc/interrupts",
+                "/proc/kcore",
+                "/proc/keys",
+                "/proc/latency_stats",
+                "/proc/sched_debug",
+                "/proc/scsi",
+                "/proc/timer_list",
+                "/proc/timer_stats",
+                "/sys/devices/virtual/powercap",
+                "/sys/firmware"
+            ],
+            "ReadonlyPaths": [
+                "/proc/bus",
+                "/proc/fs",
+                "/proc/irq",
+                "/proc/sys",
+                "/proc/sysrq-trigger"
+            ]
+        },
+        "Storage": {
+            "RootFS": {
+                "Snapshot": {
+                    "Name": "overlayfs"
+                }
+            }
+        },
+        "Mounts": [],
+        "Config": {
+            "Hostname": "25a21bcacea2",
+            "Domainname": "",
+            "User": "gateway",
+            "AttachStdin": false,
+            "AttachStdout": true,
+            "AttachStderr": true,
+            "ExposedPorts": {
+                "8080/tcp": {},
+                "9000/tcp": {}
+            },
+            "Tty": false,
+            "OpenStdin": false,
+            "StdinOnce": false,
+            "Env": [
+                "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            ],
+            "Cmd": [
+                "-addr",
+                ":9000"
+            ],
+            "Healthcheck": {
+                "Test": [
+                    "CMD",
+                    "wget",
+                    "-qO-",
+                    "http://127.0.0.1:9000/healthz"
+                ],
+                "Interval": 2000000000,
+                "Timeout": 2000000000,
+                "Retries": 10
+            },
+            "Image": "compose-mockbackend",
+            "Volumes": null,
+            "WorkingDir": "/",
+            "Entrypoint": [
+                "/usr/local/bin/mockbackend"
+            ],
+            "Labels": {
+                "com.docker.compose.config-hash": "858b6e67101c941965b1df5314e6021dbdbfa20e77e7b3bbd38da9b566cb926c",
+                "com.docker.compose.container-number": "1",
+                "com.docker.compose.depends_on": "",
+                "com.docker.compose.image": "sha256:b53c2683f7e83313868b79c5fa0355d3d04d337de2a2766609151d2d3c3da1ad",
+                "com.docker.compose.oneoff": "False",
+                "com.docker.compose.project": "compose",
+                "com.docker.compose.project.config_files": "D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\deployments\\compose\\docker-compose.yml,D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\deployments\\compose\\docker-compose.observability.yml,D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\deployments\\compose\\docker-compose.loadtest.yml",
+                "com.docker.compose.project.working_dir": "D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\deployments\\compose",
+                "com.docker.compose.replace": "mockbackend-1",
+                "com.docker.compose.service": "mockbackend",
+                "com.docker.compose.version": "5.5.1"
+            }
+        },
+        "NetworkSettings": {
+            "SandboxID": "b9aa382bcb6fdd07eaccd0f8efa63f217122ba3d1ff8e5bd7a52c8d3ff0f6b8b",
+            "SandboxKey": "/var/run/docker/netns/b9aa382bcb6f",
+            "Ports": {
+                "9000/tcp": [
+                    {
+                        "HostIp": "127.0.0.1",
+                        "HostPort": "9000"
+                    }
+                ]
+            },
+            "Networks": {
+                "compose_loadtest": {
+                    "IPAMConfig": null,
+                    "Links": null,
+                    "Aliases": [
+                        "compose-mockbackend-1",
+                        "mockbackend"
+                    ],
+                    "DriverOpts": null,
+                    "GwPriority": 0,
+                    "NetworkID": "d8636b2c17721d5b3dc0aea790e663c7afd22cee13990a33cf4fa68572a7b3f7",
+                    "EndpointID": "1c87b5a4f37286ff994fc9ecada74fd57116d6d303f65224c80b49a9042f4e4c",
+                    "Gateway": "172.28.0.1",
+                    "IPAddress": "172.28.0.2",
+                    "MacAddress": "7e:c2:e3:bc:6e:72",
+                    "IPPrefixLen": 16,
+                    "IPv6Gateway": "",
+                    "GlobalIPv6Address": "",
+                    "GlobalIPv6PrefixLen": 0,
+                    "DNSNames": [
+                        "compose-mockbackend-1",
+                        "mockbackend",
+                        "25a21bcacea2"
+                    ]
+                }
+            }
+        },
+        "ImageManifestDescriptor": {
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "digest": "sha256:b53c2683f7e83313868b79c5fa0355d3d04d337de2a2766609151d2d3c3da1ad",
+            "size": 1054,
+            "platform": {
+                "architecture": "amd64",
+                "os": "linux"
+            }
+        }
+    },
+    {
+        "Id": "fdc6044ea1cf9e36080efdc14bba7ea15936040d31c5d08afbf552dfd0568e1f",
+        "Created": "2026-12-12T07:48:09.432195161Z",
+        "Path": "/usr/local/bin/gateway",
+        "Args": [],
+        "State": {
+            "Status": "running",
+            "Running": true,
+            "Paused": false,
+            "Restarting": false,
+            "OOMKilled": false,
+            "Dead": false,
+            "Pid": 12816,
+            "ExitCode": 0,
+            "Error": "",
+            "StartedAt": "2026-12-12T07:48:18.880236581Z",
+            "FinishedAt": "0001-01-01T00:00:00Z",
+            "Health": {
+                "Status": "healthy",
+                "FailingStreak": 0,
+                "Log": [
+                    {
+                        "Start": "2026-12-12T08:07:59.999665146Z",
+                        "End": "2026-12-12T08:08:00.038072091Z",
+                        "ExitCode": 0,
+                        "Output": "{\"status\":\"ok\"}"
+                    },
+                    {
+                        "Start": "2026-12-12T08:08:02.03840846Z",
+                        "End": "2026-12-12T08:08:02.081592967Z",
+                        "ExitCode": 0,
+                        "Output": "{\"status\":\"ok\"}"
+                    },
+                    {
+                        "Start": "2026-12-12T08:08:04.082390334Z",
+                        "End": "2026-12-12T08:08:04.107970767Z",
+                        "ExitCode": 0,
+                        "Output": "{\"status\":\"ok\"}"
+                    },
+                    {
+                        "Start": "2026-12-12T08:08:06.109286003Z",
+                        "End": "2026-12-12T08:08:06.13622364Z",
+                        "ExitCode": 0,
+                        "Output": "{\"status\":\"ok\"}"
+                    },
+                    {
+                        "Start": "2026-12-12T08:08:08.137551531Z",
+                        "End": "2026-12-12T08:08:08.16771095Z",
+                        "ExitCode": 0,
+                        "Output": "{\"status\":\"ok\"}"
+                    }
+                ]
+            }
+        },
+        "Image": "sha256:d78e0582140bd394c449fae7681e7dd3a738ad7ac4c7ae81315aaf5315093cab",
+        "ResolvConfPath": "/var/lib/docker/containers/fdc6044ea1cf9e36080efdc14bba7ea15936040d31c5d08afbf552dfd0568e1f/resolv.conf",
+        "HostnamePath": "/var/lib/docker/containers/fdc6044ea1cf9e36080efdc14bba7ea15936040d31c5d08afbf552dfd0568e1f/hostname",
+        "HostsPath": "/var/lib/docker/containers/fdc6044ea1cf9e36080efdc14bba7ea15936040d31c5d08afbf552dfd0568e1f/hosts",
+        "LogPath": "/var/lib/docker/containers/fdc6044ea1cf9e36080efdc14bba7ea15936040d31c5d08afbf552dfd0568e1f/fdc6044ea1cf9e36080efdc14bba7ea15936040d31c5d08afbf552dfd0568e1f-json.log",
+        "Name": "/compose-gateway-1-1",
+        "RestartCount": 0,
+        "Driver": "overlayfs",
+        "Platform": "linux",
+        "MountLabel": "",
+        "ProcessLabel": "",
+        "AppArmorProfile": "",
+        "ExecIDs": null,
+        "HostConfig": {
+            "Binds": [
+                "D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\loadtest\\config\\routes.proxy-only.json:/etc/gateway/routes.json:ro"
+            ],
+            "ContainerIDFile": "",
+            "LogConfig": {
+                "Type": "json-file",
+                "Config": {}
+            },
+            "NetworkMode": "compose_loadtest",
+            "PortBindings": {
+                "8080/tcp": [
+                    {
+                        "HostIp": "",
+                        "HostPort": "8081"
+                    }
+                ],
+                "9102/tcp": [
+                    {
+                        "HostIp": "127.0.0.1",
+                        "HostPort": "9201"
+                    }
+                ]
+            },
+            "RestartPolicy": {
+                "Name": "no",
+                "MaximumRetryCount": 0
+            },
+            "AutoRemove": false,
+            "VolumeDriver": "",
+            "VolumesFrom": null,
+            "ConsoleSize": [
+                0,
+                0
+            ],
+            "CapAdd": null,
+            "CapDrop": null,
+            "CgroupnsMode": "private",
+            "Dns": null,
+            "DnsOptions": null,
+            "DnsSearch": null,
+            "ExtraHosts": [],
+            "GroupAdd": null,
+            "IpcMode": "private",
+            "Cgroup": "",
+            "Links": null,
+            "OomScoreAdj": 0,
+            "PidMode": "",
+            "Privileged": false,
+            "PublishAllPorts": false,
+            "ReadonlyRootfs": false,
+            "SecurityOpt": null,
+            "UTSMode": "",
+            "UsernsMode": "",
+            "ShmSize": 67108864,
+            "Runtime": "runc",
+            "Isolation": "",
+            "CpuShares": 0,
+            "Memory": 536870912,
+            "NanoCpus": 2000000000,
+            "CgroupParent": "",
+            "BlkioWeight": 0,
+            "BlkioWeightDevice": null,
+            "BlkioDeviceReadBps": null,
+            "BlkioDeviceWriteBps": null,
+            "BlkioDeviceReadIOps": null,
+            "BlkioDeviceWriteIOps": null,
+            "CpuPeriod": 0,
+            "CpuQuota": 0,
+            "CpuRealtimePeriod": 0,
+            "CpuRealtimeRuntime": 0,
+            "CpusetCpus": "",
+            "CpusetMems": "",
+            "Devices": null,
+            "DeviceCgroupRules": null,
+            "DeviceRequests": null,
+            "MemoryReservation": 0,
+            "MemorySwap": 1073741824,
+            "MemorySwappiness": null,
+            "OomKillDisable": null,
+            "PidsLimit": null,
+            "Ulimits": null,
+            "CpuCount": 0,
+            "CpuPercent": 0,
+            "IOMaximumIOps": 0,
+            "IOMaximumBandwidth": 0,
+            "MaskedPaths": [
+                "/proc/acpi",
+                "/proc/asound",
+                "/proc/interrupts",
+                "/proc/kcore",
+                "/proc/keys",
+                "/proc/latency_stats",
+                "/proc/sched_debug",
+                "/proc/scsi",
+                "/proc/timer_list",
+                "/proc/timer_stats",
+                "/sys/devices/virtual/powercap",
+                "/sys/firmware"
+            ],
+            "ReadonlyPaths": [
+                "/proc/bus",
+                "/proc/fs",
+                "/proc/irq",
+                "/proc/sys",
+                "/proc/sysrq-trigger"
+            ]
+        },
+        "Storage": {
+            "RootFS": {
+                "Snapshot": {
+                    "Name": "overlayfs"
+                }
+            }
+        },
+        "Mounts": [
+            {
+                "Type": "bind",
+                "Source": "D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\loadtest\\config\\routes.proxy-only.json",
+                "Destination": "/etc/gateway/routes.json",
+                "Mode": "ro",
+                "RW": false,
+                "Propagation": "rprivate"
+            }
+        ],
+        "Config": {
+            "Hostname": "fdc6044ea1cf",
+            "Domainname": "",
+            "User": "gateway",
+            "AttachStdin": false,
+            "AttachStdout": true,
+            "AttachStderr": true,
+            "ExposedPorts": {
+                "8080/tcp": {},
+                "9102/tcp": {}
+            },
+            "Tty": false,
+            "OpenStdin": false,
+            "StdinOnce": false,
+            "Env": [
+                "GATEWAY_ACCESS_LOG_MAX_PER_SECOND=50",
+                "GATEWAY_ADMIN_ADDR=0.0.0.0:9102",
+                "GATEWAY_LIMITER_BACKEND=local",
+                "GATEWAY_PPROF_ENABLED=false",
+                "GATEWAY_INSTANCE_ID=gw-compose-1",
+                "GATEWAY_ACCESS_LOG_MODE=all",
+                "GATEWAY_TRUSTED_PROXIES=",
+                "GATEWAY_REDIS_ADDR=redis:6379",
+                "GATEWAY_LISTEN_ADDR=:8080",
+                "GATEWAY_LOG_LEVEL=info",
+                "GATEWAY_MAX_CONNECTIONS=10000",
+                "GATEWAY_QUEUE_SIZE=0",
+                "GATEWAY_MAX_IN_FLIGHT=5000",
+                "GATEWAY_ROUTES_FILE=/etc/gateway/routes.json",
+                "GATEWAY_REDIS_REQUIRE_ON_START=false",
+                "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            ],
+            "Cmd": null,
+            "Healthcheck": {
+                "Test": [
+                    "CMD",
+                    "wget",
+                    "-qO-",
+                    "http://127.0.0.1:8080/healthz"
+                ],
+                "Interval": 2000000000,
+                "Timeout": 2000000000,
+                "Retries": 10
+            },
+            "Image": "compose-gateway-1",
+            "Volumes": null,
+            "WorkingDir": "/",
+            "Entrypoint": [
+                "/usr/local/bin/gateway"
+            ],
+            "Labels": {
+                "com.docker.compose.config-hash": "b799abd69a4a4f1432ddbb417152e0e64b7b1ddb85ed706caba4038bf47f31e1",
+                "com.docker.compose.container-number": "1",
+                "com.docker.compose.depends_on": "mockbackend:service_healthy:false,redis:service_healthy:false",
+                "com.docker.compose.image": "sha256:da65c102d16abb2bd22ff55680dd45859787c96f55bb2a440b694f0f0b88eb13",
+                "com.docker.compose.oneoff": "False",
+                "com.docker.compose.project": "compose",
+                "com.docker.compose.project.config_files": "D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\deployments\\compose\\docker-compose.yml,D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\deployments\\compose\\docker-compose.observability.yml,D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\deployments\\compose\\docker-compose.loadtest.yml",
+                "com.docker.compose.project.working_dir": "D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\deployments\\compose",
+                "com.docker.compose.replace": "gateway-1-1",
+                "com.docker.compose.service": "gateway-1",
+                "com.docker.compose.version": "5.5.1"
+            }
+        },
+        "NetworkSettings": {
+            "SandboxID": "fa9ac3ff6c8d8bd174faebb6be02b1441576051aff40486dced9c5927427465d",
+            "SandboxKey": "/var/run/docker/netns/fa9ac3ff6c8d",
+            "Ports": {
+                "8080/tcp": [
+                    {
+                        "HostIp": "0.0.0.0",
+                        "HostPort": "8081"
+                    },
+                    {
+                        "HostIp": "::",
+                        "HostPort": "8081"
+                    }
+                ],
+                "9102/tcp": [
+                    {
+                        "HostIp": "127.0.0.1",
+                        "HostPort": "9201"
+                    }
+                ]
+            },
+            "Networks": {
+                "compose_loadtest": {
+                    "IPAMConfig": null,
+                    "Links": null,
+                    "Aliases": [
+                        "compose-gateway-1-1",
+                        "gateway-1"
+                    ],
+                    "DriverOpts": null,
+                    "GwPriority": 0,
+                    "NetworkID": "d8636b2c17721d5b3dc0aea790e663c7afd22cee13990a33cf4fa68572a7b3f7",
+                    "EndpointID": "b6e45daf9d3afb5f6185d5d2ae91f14df271448a434cfd8086a5e15f86e23b57",
+                    "Gateway": "172.28.0.1",
+                    "IPAddress": "172.28.0.5",
+                    "MacAddress": "36:38:a1:5b:0a:31",
+                    "IPPrefixLen": 16,
+                    "IPv6Gateway": "",
+                    "GlobalIPv6Address": "",
+                    "GlobalIPv6PrefixLen": 0,
+                    "DNSNames": [
+                        "compose-gateway-1-1",
+                        "gateway-1",
+                        "fdc6044ea1cf"
+                    ]
+                }
+            }
+        },
+        "ImageManifestDescriptor": {
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "digest": "sha256:da65c102d16abb2bd22ff55680dd45859787c96f55bb2a440b694f0f0b88eb13",
+            "size": 1054,
+            "platform": {
+                "architecture": "amd64",
+                "os": "linux"
+            }
+        }
+    },
+    {
+        "Id": "adef73787d75ce4b067352626eadf8d6f5d2a9a6fa33485dc7d966518e0f4125",
+        "Created": "2026-12-12T07:48:08.914389574Z",
+        "Path": "/usr/local/bin/gateway",
+        "Args": [],
+        "State": {
+            "Status": "exited",
+            "Running": false,
+            "Paused": false,
+            "Restarting": false,
+            "OOMKilled": false,
+            "Dead": false,
+            "Pid": 0,
+            "ExitCode": 0,
+            "Error": "",
+            "StartedAt": "2026-12-12T07:48:18.563062456Z",
+            "FinishedAt": "2026-12-12T07:48:22.916817587Z",
+            "Health": {
+                "Status": "unhealthy",
+                "FailingStreak": 0,
+                "Log": [
+                    {
+                        "Start": "2026-12-12T07:48:20.72637204Z",
+                        "End": "2026-12-12T07:48:20.754289979Z",
+                        "ExitCode": 0,
+                        "Output": "{\"status\":\"ok\"}"
+                    },
+                    {
+                        "Start": "2026-12-12T07:48:22.754906696Z",
+                        "End": "2026-12-12T07:48:22.78247928Z",
+                        "ExitCode": 0,
+                        "Output": "{\"status\":\"ok\"}"
+                    }
+                ]
+            }
+        },
+        "Image": "sha256:d7868177867add325cb2f359fc623218a7bf91911c6c64832341a38dbab9c21d",
+        "ResolvConfPath": "/var/lib/docker/containers/adef73787d75ce4b067352626eadf8d6f5d2a9a6fa33485dc7d966518e0f4125/resolv.conf",
+        "HostnamePath": "/var/lib/docker/containers/adef73787d75ce4b067352626eadf8d6f5d2a9a6fa33485dc7d966518e0f4125/hostname",
+        "HostsPath": "/var/lib/docker/containers/adef73787d75ce4b067352626eadf8d6f5d2a9a6fa33485dc7d966518e0f4125/hosts",
+        "LogPath": "/var/lib/docker/containers/adef73787d75ce4b067352626eadf8d6f5d2a9a6fa33485dc7d966518e0f4125/adef73787d75ce4b067352626eadf8d6f5d2a9a6fa33485dc7d966518e0f4125-json.log",
+        "Name": "/compose-gateway-2-1",
+        "RestartCount": 0,
+        "Driver": "overlayfs",
+        "Platform": "linux",
+        "MountLabel": "",
+        "ProcessLabel": "",
+        "AppArmorProfile": "",
+        "ExecIDs": null,
+        "HostConfig": {
+            "Binds": [
+                "D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\loadtest\\config\\routes.proxy-only.json:/etc/gateway/routes.json:ro"
+            ],
+            "ContainerIDFile": "",
+            "LogConfig": {
+                "Type": "json-file",
+                "Config": {}
+            },
+            "NetworkMode": "compose_loadtest",
+            "PortBindings": {
+                "8080/tcp": [
+                    {
+                        "HostIp": "",
+                        "HostPort": "8082"
+                    }
+                ],
+                "9102/tcp": [
+                    {
+                        "HostIp": "127.0.0.1",
+                        "HostPort": "9202"
+                    }
+                ]
+            },
+            "RestartPolicy": {
+                "Name": "no",
+                "MaximumRetryCount": 0
+            },
+            "AutoRemove": false,
+            "VolumeDriver": "",
+            "VolumesFrom": null,
+            "ConsoleSize": [
+                0,
+                0
+            ],
+            "CapAdd": null,
+            "CapDrop": null,
+            "CgroupnsMode": "private",
+            "Dns": null,
+            "DnsOptions": null,
+            "DnsSearch": null,
+            "ExtraHosts": [],
+            "GroupAdd": null,
+            "IpcMode": "private",
+            "Cgroup": "",
+            "Links": null,
+            "OomScoreAdj": 0,
+            "PidMode": "",
+            "Privileged": false,
+            "PublishAllPorts": false,
+            "ReadonlyRootfs": false,
+            "SecurityOpt": null,
+            "UTSMode": "",
+            "UsernsMode": "",
+            "ShmSize": 67108864,
+            "Runtime": "runc",
+            "Isolation": "",
+            "CpuShares": 0,
+            "Memory": 536870912,
+            "NanoCpus": 2000000000,
+            "CgroupParent": "",
+            "BlkioWeight": 0,
+            "BlkioWeightDevice": null,
+            "BlkioDeviceReadBps": null,
+            "BlkioDeviceWriteBps": null,
+            "BlkioDeviceReadIOps": null,
+            "BlkioDeviceWriteIOps": null,
+            "CpuPeriod": 0,
+            "CpuQuota": 0,
+            "CpuRealtimePeriod": 0,
+            "CpuRealtimeRuntime": 0,
+            "CpusetCpus": "",
+            "CpusetMems": "",
+            "Devices": null,
+            "DeviceCgroupRules": null,
+            "DeviceRequests": null,
+            "MemoryReservation": 0,
+            "MemorySwap": 1073741824,
+            "MemorySwappiness": null,
+            "OomKillDisable": null,
+            "PidsLimit": null,
+            "Ulimits": null,
+            "CpuCount": 0,
+            "CpuPercent": 0,
+            "IOMaximumIOps": 0,
+            "IOMaximumBandwidth": 0,
+            "MaskedPaths": [
+                "/proc/acpi",
+                "/proc/asound",
+                "/proc/interrupts",
+                "/proc/kcore",
+                "/proc/keys",
+                "/proc/latency_stats",
+                "/proc/sched_debug",
+                "/proc/scsi",
+                "/proc/timer_list",
+                "/proc/timer_stats",
+                "/sys/devices/virtual/powercap",
+                "/sys/firmware"
+            ],
+            "ReadonlyPaths": [
+                "/proc/bus",
+                "/proc/fs",
+                "/proc/irq",
+                "/proc/sys",
+                "/proc/sysrq-trigger"
+            ]
+        },
+        "Storage": {
+            "RootFS": {
+                "Snapshot": {
+                    "Name": "overlayfs"
+                }
+            }
+        },
+        "Mounts": [
+            {
+                "Type": "bind",
+                "Source": "D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\loadtest\\config\\routes.proxy-only.json",
+                "Destination": "/etc/gateway/routes.json",
+                "Mode": "ro",
+                "RW": false,
+                "Propagation": "rprivate"
+            }
+        ],
+        "Config": {
+            "Hostname": "adef73787d75",
+            "Domainname": "",
+            "User": "gateway",
+            "AttachStdin": false,
+            "AttachStdout": true,
+            "AttachStderr": true,
+            "ExposedPorts": {
+                "8080/tcp": {},
+                "9102/tcp": {}
+            },
+            "Tty": false,
+            "OpenStdin": false,
+            "StdinOnce": false,
+            "Env": [
+                "GATEWAY_LIMITER_BACKEND=local",
+                "GATEWAY_ADMIN_ADDR=0.0.0.0:9102",
+                "GATEWAY_LISTEN_ADDR=:8080",
+                "GATEWAY_ACCESS_LOG_MODE=all",
+                "GATEWAY_MAX_IN_FLIGHT=5000",
+                "GATEWAY_QUEUE_SIZE=0",
+                "GATEWAY_LOG_LEVEL=info",
+                "GATEWAY_INSTANCE_ID=gw-compose-2",
+                "GATEWAY_MAX_CONNECTIONS=10000",
+                "GATEWAY_REDIS_ADDR=redis:6379",
+                "GATEWAY_REDIS_REQUIRE_ON_START=false",
+                "GATEWAY_ROUTES_FILE=/etc/gateway/routes.json",
+                "GATEWAY_PPROF_ENABLED=false",
+                "GATEWAY_TRUSTED_PROXIES=",
+                "GATEWAY_ACCESS_LOG_MAX_PER_SECOND=50",
+                "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            ],
+            "Cmd": null,
+            "Healthcheck": {
+                "Test": [
+                    "CMD",
+                    "wget",
+                    "-qO-",
+                    "http://127.0.0.1:8080/healthz"
+                ],
+                "Interval": 2000000000,
+                "Timeout": 2000000000,
+                "Retries": 10
+            },
+            "Image": "compose-gateway-2",
+            "Volumes": null,
+            "WorkingDir": "/",
+            "Entrypoint": [
+                "/usr/local/bin/gateway"
+            ],
+            "Labels": {
+                "com.docker.compose.config-hash": "d5d4979dbe4fc0f751632e1aea38d7a5891da1fc7198332b91a5a5a25dd98a2e",
+                "com.docker.compose.container-number": "1",
+                "com.docker.compose.depends_on": "mockbackend:service_healthy:false,redis:service_healthy:false",
+                "com.docker.compose.image": "sha256:10c6ed3c8c7820d50feb46b8aca40b475b0c70f69ceaf776e2473ec1a75fdf80",
+                "com.docker.compose.oneoff": "False",
+                "com.docker.compose.project": "compose",
+                "com.docker.compose.project.config_files": "D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\deployments\\compose\\docker-compose.yml,D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\deployments\\compose\\docker-compose.observability.yml,D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\deployments\\compose\\docker-compose.loadtest.yml",
+                "com.docker.compose.project.working_dir": "D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\deployments\\compose",
+                "com.docker.compose.replace": "gateway-2-1",
+                "com.docker.compose.service": "gateway-2",
+                "com.docker.compose.version": "5.5.1"
+            }
+        },
+        "NetworkSettings": {
+            "SandboxID": "",
+            "SandboxKey": "",
+            "Ports": {},
+            "Networks": {
+                "compose_loadtest": {
+                    "IPAMConfig": null,
+                    "Links": null,
+                    "Aliases": [
+                        "compose-gateway-2-1",
+                        "gateway-2"
+                    ],
+                    "DriverOpts": null,
+                    "GwPriority": 0,
+                    "NetworkID": "d8636b2c17721d5b3dc0aea790e663c7afd22cee13990a33cf4fa68572a7b3f7",
+                    "EndpointID": "",
+                    "Gateway": "",
+                    "IPAddress": "",
+                    "MacAddress": "",
+                    "IPPrefixLen": 0,
+                    "IPv6Gateway": "",
+                    "GlobalIPv6Address": "",
+                    "GlobalIPv6PrefixLen": 0,
+                    "DNSNames": [
+                        "compose-gateway-2-1",
+                        "gateway-2",
+                        "adef73787d75"
+                    ]
+                }
+            }
+        },
+        "ImageManifestDescriptor": {
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "digest": "sha256:10c6ed3c8c7820d50feb46b8aca40b475b0c70f69ceaf776e2473ec1a75fdf80",
+            "size": 1054,
+            "platform": {
+                "architecture": "amd64",
+                "os": "linux"
+            }
+        }
+    },
+    {
+        "Id": "f73705761dc79963adc697c10bd882694564c2005e24a04f598702f68c09fa08",
+        "Created": "2026-12-12T07:48:08.373622555Z",
+        "Path": "/usr/local/bin/gateway",
+        "Args": [],
+        "State": {
+            "Status": "exited",
+            "Running": false,
+            "Paused": false,
+            "Restarting": false,
+            "OOMKilled": false,
+            "Dead": false,
+            "Pid": 0,
+            "ExitCode": 0,
+            "Error": "",
+            "StartedAt": "2026-12-12T07:48:19.180701451Z",
+            "FinishedAt": "2026-12-12T07:48:22.91561273Z",
+            "Health": {
+                "Status": "unhealthy",
+                "FailingStreak": 0,
+                "Log": [
+                    {
+                        "Start": "2026-12-12T07:48:21.322868147Z",
+                        "End": "2026-12-12T07:48:21.357498056Z",
+                        "ExitCode": 0,
+                        "Output": "{\"status\":\"ok\"}"
+                    }
+                ]
+            }
+        },
+        "Image": "sha256:fcb8ab893bf8b79da9e7efeabac59a94e5854ac7675a03d65a8be029d3706c85",
+        "ResolvConfPath": "/var/lib/docker/containers/f73705761dc79963adc697c10bd882694564c2005e24a04f598702f68c09fa08/resolv.conf",
+        "HostnamePath": "/var/lib/docker/containers/f73705761dc79963adc697c10bd882694564c2005e24a04f598702f68c09fa08/hostname",
+        "HostsPath": "/var/lib/docker/containers/f73705761dc79963adc697c10bd882694564c2005e24a04f598702f68c09fa08/hosts",
+        "LogPath": "/var/lib/docker/containers/f73705761dc79963adc697c10bd882694564c2005e24a04f598702f68c09fa08/f73705761dc79963adc697c10bd882694564c2005e24a04f598702f68c09fa08-json.log",
+        "Name": "/compose-gateway-3-1",
+        "RestartCount": 0,
+        "Driver": "overlayfs",
+        "Platform": "linux",
+        "MountLabel": "",
+        "ProcessLabel": "",
+        "AppArmorProfile": "",
+        "ExecIDs": null,
+        "HostConfig": {
+            "Binds": [
+                "D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\loadtest\\config\\routes.proxy-only.json:/etc/gateway/routes.json:ro"
+            ],
+            "ContainerIDFile": "",
+            "LogConfig": {
+                "Type": "json-file",
+                "Config": {}
+            },
+            "NetworkMode": "compose_loadtest",
+            "PortBindings": {
+                "8080/tcp": [
+                    {
+                        "HostIp": "",
+                        "HostPort": "8083"
+                    }
+                ],
+                "9102/tcp": [
+                    {
+                        "HostIp": "127.0.0.1",
+                        "HostPort": "9203"
+                    }
+                ]
+            },
+            "RestartPolicy": {
+                "Name": "no",
+                "MaximumRetryCount": 0
+            },
+            "AutoRemove": false,
+            "VolumeDriver": "",
+            "VolumesFrom": null,
+            "ConsoleSize": [
+                0,
+                0
+            ],
+            "CapAdd": null,
+            "CapDrop": null,
+            "CgroupnsMode": "private",
+            "Dns": null,
+            "DnsOptions": null,
+            "DnsSearch": null,
+            "ExtraHosts": [],
+            "GroupAdd": null,
+            "IpcMode": "private",
+            "Cgroup": "",
+            "Links": null,
+            "OomScoreAdj": 0,
+            "PidMode": "",
+            "Privileged": false,
+            "PublishAllPorts": false,
+            "ReadonlyRootfs": false,
+            "SecurityOpt": null,
+            "UTSMode": "",
+            "UsernsMode": "",
+            "ShmSize": 67108864,
+            "Runtime": "runc",
+            "Isolation": "",
+            "CpuShares": 0,
+            "Memory": 536870912,
+            "NanoCpus": 2000000000,
+            "CgroupParent": "",
+            "BlkioWeight": 0,
+            "BlkioWeightDevice": null,
+            "BlkioDeviceReadBps": null,
+            "BlkioDeviceWriteBps": null,
+            "BlkioDeviceReadIOps": null,
+            "BlkioDeviceWriteIOps": null,
+            "CpuPeriod": 0,
+            "CpuQuota": 0,
+            "CpuRealtimePeriod": 0,
+            "CpuRealtimeRuntime": 0,
+            "CpusetCpus": "",
+            "CpusetMems": "",
+            "Devices": null,
+            "DeviceCgroupRules": null,
+            "DeviceRequests": null,
+            "MemoryReservation": 0,
+            "MemorySwap": 1073741824,
+            "MemorySwappiness": null,
+            "OomKillDisable": null,
+            "PidsLimit": null,
+            "Ulimits": null,
+            "CpuCount": 0,
+            "CpuPercent": 0,
+            "IOMaximumIOps": 0,
+            "IOMaximumBandwidth": 0,
+            "MaskedPaths": [
+                "/proc/acpi",
+                "/proc/asound",
+                "/proc/interrupts",
+                "/proc/kcore",
+                "/proc/keys",
+                "/proc/latency_stats",
+                "/proc/sched_debug",
+                "/proc/scsi",
+                "/proc/timer_list",
+                "/proc/timer_stats",
+                "/sys/devices/virtual/powercap",
+                "/sys/firmware"
+            ],
+            "ReadonlyPaths": [
+                "/proc/bus",
+                "/proc/fs",
+                "/proc/irq",
+                "/proc/sys",
+                "/proc/sysrq-trigger"
+            ]
+        },
+        "Storage": {
+            "RootFS": {
+                "Snapshot": {
+                    "Name": "overlayfs"
+                }
+            }
+        },
+        "Mounts": [
+            {
+                "Type": "bind",
+                "Source": "D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\loadtest\\config\\routes.proxy-only.json",
+                "Destination": "/etc/gateway/routes.json",
+                "Mode": "ro",
+                "RW": false,
+                "Propagation": "rprivate"
+            }
+        ],
+        "Config": {
+            "Hostname": "f73705761dc7",
+            "Domainname": "",
+            "User": "gateway",
+            "AttachStdin": false,
+            "AttachStdout": true,
+            "AttachStderr": true,
+            "ExposedPorts": {
+                "8080/tcp": {},
+                "9102/tcp": {}
+            },
+            "Tty": false,
+            "OpenStdin": false,
+            "StdinOnce": false,
+            "Env": [
+                "GATEWAY_ACCESS_LOG_MAX_PER_SECOND=50",
+                "GATEWAY_MAX_CONNECTIONS=10000",
+                "GATEWAY_QUEUE_SIZE=0",
+                "GATEWAY_ACCESS_LOG_MODE=all",
+                "GATEWAY_REDIS_ADDR=redis:6379",
+                "GATEWAY_INSTANCE_ID=gw-compose-3",
+                "GATEWAY_PPROF_ENABLED=false",
+                "GATEWAY_TRUSTED_PROXIES=",
+                "GATEWAY_LIMITER_BACKEND=local",
+                "GATEWAY_ROUTES_FILE=/etc/gateway/routes.json",
+                "GATEWAY_REDIS_REQUIRE_ON_START=false",
+                "GATEWAY_LOG_LEVEL=info",
+                "GATEWAY_MAX_IN_FLIGHT=5000",
+                "GATEWAY_ADMIN_ADDR=0.0.0.0:9102",
+                "GATEWAY_LISTEN_ADDR=:8080",
+                "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            ],
+            "Cmd": null,
+            "Healthcheck": {
+                "Test": [
+                    "CMD",
+                    "wget",
+                    "-qO-",
+                    "http://127.0.0.1:8080/healthz"
+                ],
+                "Interval": 2000000000,
+                "Timeout": 2000000000,
+                "Retries": 10
+            },
+            "Image": "compose-gateway-3",
+            "Volumes": null,
+            "WorkingDir": "/",
+            "Entrypoint": [
+                "/usr/local/bin/gateway"
+            ],
+            "Labels": {
+                "com.docker.compose.config-hash": "30c23efc2ba0967d66a06df41c611b85f885811afb9594f6f879b5d14bd5e524",
+                "com.docker.compose.container-number": "1",
+                "com.docker.compose.depends_on": "redis:service_healthy:false,mockbackend:service_healthy:false",
+                "com.docker.compose.image": "sha256:ebf169f7655408783dd22ea04df29aae5a4440a15d718dfe1346b76b8d406010",
+                "com.docker.compose.oneoff": "False",
+                "com.docker.compose.project": "compose",
+                "com.docker.compose.project.config_files": "D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\deployments\\compose\\docker-compose.yml,D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\deployments\\compose\\docker-compose.observability.yml,D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\deployments\\compose\\docker-compose.loadtest.yml",
+                "com.docker.compose.project.working_dir": "D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\deployments\\compose",
+                "com.docker.compose.replace": "gateway-3-1",
+                "com.docker.compose.service": "gateway-3",
+                "com.docker.compose.version": "5.5.1"
+            }
+        },
+        "NetworkSettings": {
+            "SandboxID": "",
+            "SandboxKey": "",
+            "Ports": {},
+            "Networks": {
+                "compose_loadtest": {
+                    "IPAMConfig": null,
+                    "Links": null,
+                    "Aliases": [
+                        "compose-gateway-3-1",
+                        "gateway-3"
+                    ],
+                    "DriverOpts": null,
+                    "GwPriority": 0,
+                    "NetworkID": "d8636b2c17721d5b3dc0aea790e663c7afd22cee13990a33cf4fa68572a7b3f7",
+                    "EndpointID": "",
+                    "Gateway": "",
+                    "IPAddress": "",
+                    "MacAddress": "",
+                    "IPPrefixLen": 0,
+                    "IPv6Gateway": "",
+                    "GlobalIPv6Address": "",
+                    "GlobalIPv6PrefixLen": 0,
+                    "DNSNames": [
+                        "compose-gateway-3-1",
+                        "gateway-3",
+                        "f73705761dc7"
+                    ]
+                }
+            }
+        },
+        "ImageManifestDescriptor": {
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "digest": "sha256:ebf169f7655408783dd22ea04df29aae5a4440a15d718dfe1346b76b8d406010",
+            "size": 1054,
+            "platform": {
+                "architecture": "amd64",
+                "os": "linux"
+            }
+        }
+    },
+    {
+        "Id": "56c1cb035addd013dc2289ec5e86602670279c4c54c2ad512f7658a58cb3eb49",
+        "Created": "2026-12-12T07:48:12.133743075Z",
+        "Path": "/bin/prometheus",
+        "Args": [
+            "--config.file=/etc/prometheus/prometheus.yml",
+            "--storage.tsdb.path=/prometheus",
+            "--storage.tsdb.retention.time=7d",
+            "--web.enable-lifecycle"
+        ],
+        "State": {
+            "Status": "running",
+            "Running": true,
+            "Paused": false,
+            "Restarting": false,
+            "OOMKilled": false,
+            "Dead": false,
+            "Pid": 13137,
+            "ExitCode": 0,
+            "Error": "",
+            "StartedAt": "2026-12-12T07:48:21.70814313Z",
+            "FinishedAt": "0001-01-01T00:00:00Z"
+        },
+        "Image": "sha256:f6639335d34a77d9d9db382b92eeb7fc00934be8eae81dbc03b31cfe90411a94",
+        "ResolvConfPath": "/var/lib/docker/containers/56c1cb035addd013dc2289ec5e86602670279c4c54c2ad512f7658a58cb3eb49/resolv.conf",
+        "HostnamePath": "/var/lib/docker/containers/56c1cb035addd013dc2289ec5e86602670279c4c54c2ad512f7658a58cb3eb49/hostname",
+        "HostsPath": "/var/lib/docker/containers/56c1cb035addd013dc2289ec5e86602670279c4c54c2ad512f7658a58cb3eb49/hosts",
+        "LogPath": "/var/lib/docker/containers/56c1cb035addd013dc2289ec5e86602670279c4c54c2ad512f7658a58cb3eb49/56c1cb035addd013dc2289ec5e86602670279c4c54c2ad512f7658a58cb3eb49-json.log",
+        "Name": "/gateway-obs-prometheus",
+        "RestartCount": 0,
+        "Driver": "overlayfs",
+        "Platform": "linux",
+        "MountLabel": "",
+        "ProcessLabel": "",
+        "AppArmorProfile": "",
+        "ExecIDs": null,
+        "HostConfig": {
+            "Binds": [
+                "D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\deployments\\prometheus\\alerts.yml:/etc/prometheus/alerts.yml:ro",
+                "compose_prometheus_data:/prometheus:rw",
+                "/run/desktop/mnt/host/d/PROJECTS/High-Throughput Distributed Rate Limiter \u0026 API Gateway/deployments/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro"
+            ],
+            "ContainerIDFile": "",
+            "LogConfig": {
+                "Type": "json-file",
+                "Config": {}
+            },
+            "NetworkMode": "compose_loadtest",
+            "PortBindings": {
+                "9090/tcp": [
+                    {
+                        "HostIp": "127.0.0.1",
+                        "HostPort": "9090"
+                    }
+                ]
+            },
+            "RestartPolicy": {
+                "Name": "no",
+                "MaximumRetryCount": 0
+            },
+            "AutoRemove": false,
+            "VolumeDriver": "",
+            "VolumesFrom": null,
+            "ConsoleSize": [
+                0,
+                0
+            ],
+            "CapAdd": null,
+            "CapDrop": null,
+            "CgroupnsMode": "private",
+            "Dns": null,
+            "DnsOptions": null,
+            "DnsSearch": null,
+            "ExtraHosts": [],
+            "GroupAdd": null,
+            "IpcMode": "private",
+            "Cgroup": "",
+            "Links": null,
+            "OomScoreAdj": 0,
+            "PidMode": "",
+            "Privileged": false,
+            "PublishAllPorts": false,
+            "ReadonlyRootfs": false,
+            "SecurityOpt": null,
+            "UTSMode": "",
+            "UsernsMode": "",
+            "ShmSize": 67108864,
+            "Runtime": "runc",
+            "Isolation": "",
+            "CpuShares": 0,
+            "Memory": 1073741824,
+            "NanoCpus": 1000000000,
+            "CgroupParent": "",
+            "BlkioWeight": 0,
+            "BlkioWeightDevice": null,
+            "BlkioDeviceReadBps": null,
+            "BlkioDeviceWriteBps": null,
+            "BlkioDeviceReadIOps": null,
+            "BlkioDeviceWriteIOps": null,
+            "CpuPeriod": 0,
+            "CpuQuota": 0,
+            "CpuRealtimePeriod": 0,
+            "CpuRealtimeRuntime": 0,
+            "CpusetCpus": "",
+            "CpusetMems": "",
+            "Devices": null,
+            "DeviceCgroupRules": null,
+            "DeviceRequests": null,
+            "MemoryReservation": 0,
+            "MemorySwap": 2147483648,
+            "MemorySwappiness": null,
+            "OomKillDisable": null,
+            "PidsLimit": null,
+            "Ulimits": null,
+            "CpuCount": 0,
+            "CpuPercent": 0,
+            "IOMaximumIOps": 0,
+            "IOMaximumBandwidth": 0,
+            "MaskedPaths": [
+                "/proc/acpi",
+                "/proc/asound",
+                "/proc/interrupts",
+                "/proc/kcore",
+                "/proc/keys",
+                "/proc/latency_stats",
+                "/proc/sched_debug",
+                "/proc/scsi",
+                "/proc/timer_list",
+                "/proc/timer_stats",
+                "/sys/devices/virtual/powercap",
+                "/sys/firmware"
+            ],
+            "ReadonlyPaths": [
+                "/proc/bus",
+                "/proc/fs",
+                "/proc/irq",
+                "/proc/sys",
+                "/proc/sysrq-trigger"
+            ]
+        },
+        "Storage": {
+            "RootFS": {
+                "Snapshot": {
+                    "Name": "overlayfs"
+                }
+            }
+        },
+        "Mounts": [
+            {
+                "Type": "volume",
+                "Name": "compose_prometheus_data",
+                "Source": "/var/lib/docker/volumes/compose_prometheus_data/_data",
+                "Destination": "/prometheus",
+                "Driver": "local",
+                "Mode": "rw",
+                "RW": true,
+                "Propagation": ""
+            },
+            {
+                "Type": "bind",
+                "Source": "D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\deployments\\prometheus\\alerts.yml",
+                "Destination": "/etc/prometheus/alerts.yml",
+                "Mode": "ro",
+                "RW": false,
+                "Propagation": "rprivate"
+            },
+            {
+                "Type": "bind",
+                "Source": "/run/desktop/mnt/host/d/PROJECTS/High-Throughput Distributed Rate Limiter \u0026 API Gateway/deployments/prometheus/prometheus.yml",
+                "Destination": "/etc/prometheus/prometheus.yml",
+                "Mode": "ro",
+                "RW": false,
+                "Propagation": "rprivate"
+            }
+        ],
+        "Config": {
+            "Hostname": "56c1cb035add",
+            "Domainname": "",
+            "User": "nobody",
+            "AttachStdin": false,
+            "AttachStdout": true,
+            "AttachStderr": true,
+            "ExposedPorts": {
+                "9090/tcp": {}
+            },
+            "Tty": false,
+            "OpenStdin": false,
+            "StdinOnce": false,
+            "Env": [
+                "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            ],
+            "Cmd": [
+                "--config.file=/etc/prometheus/prometheus.yml",
+                "--storage.tsdb.path=/prometheus",
+                "--storage.tsdb.retention.time=7d",
+                "--web.enable-lifecycle"
+            ],
+            "Image": "prom/prometheus:v2.54.1",
+            "Volumes": {
+                "/prometheus": {}
+            },
+            "WorkingDir": "/prometheus",
+            "Entrypoint": [
+                "/bin/prometheus"
+            ],
+            "Labels": {
+                "com.docker.compose.config-hash": "982dc6fe5d1b738426b5e0e801bac9feca5a138d6084f181778739f22faa1358",
+                "com.docker.compose.container-number": "1",
+                "com.docker.compose.depends_on": "gateway-1:service_healthy:false,gateway-2:service_healthy:false,gateway-3:service_healthy:false,redis_exporter:service_started:false",
+                "com.docker.compose.image": "sha256:69961df6ffa67598048a31aa2822d61f3c93b91d7db24e44d9bb03f99d520da9",
+                "com.docker.compose.oneoff": "False",
+                "com.docker.compose.project": "compose",
+                "com.docker.compose.project.config_files": "D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\deployments\\compose\\docker-compose.yml,D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\deployments\\compose\\docker-compose.observability.yml,D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\deployments\\compose\\docker-compose.loadtest.yml",
+                "com.docker.compose.project.working_dir": "D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\deployments\\compose",
+                "com.docker.compose.replace": "gateway-obs-prometheus",
+                "com.docker.compose.service": "prometheus",
+                "com.docker.compose.version": "5.5.1",
+                "maintainer": "The Prometheus Authors \u003cprometheus-developers@googlegroups.com\u003e"
+            }
+        },
+        "NetworkSettings": {
+            "SandboxID": "b8a0890f77e134265d57f1b67e73d74ed2d99039d83407303d0d956b7127c71d",
+            "SandboxKey": "/var/run/docker/netns/b8a0890f77e1",
+            "Ports": {
+                "9090/tcp": [
+                    {
+                        "HostIp": "127.0.0.1",
+                        "HostPort": "9090"
+                    }
+                ]
+            },
+            "Networks": {
+                "compose_loadtest": {
+                    "IPAMConfig": null,
+                    "Links": null,
+                    "Aliases": [
+                        "gateway-obs-prometheus",
+                        "prometheus"
+                    ],
+                    "DriverOpts": null,
+                    "GwPriority": 0,
+                    "NetworkID": "d8636b2c17721d5b3dc0aea790e663c7afd22cee13990a33cf4fa68572a7b3f7",
+                    "EndpointID": "4b5bb4973f79395dd531b12a97030bda3e7c83cf881f4494f3a8f7037abd2123",
+                    "Gateway": "172.28.0.1",
+                    "IPAddress": "172.28.0.8",
+                    "MacAddress": "aa:57:48:41:27:f7",
+                    "IPPrefixLen": 16,
+                    "IPv6Gateway": "",
+                    "GlobalIPv6Address": "",
+                    "GlobalIPv6PrefixLen": 0,
+                    "DNSNames": [
+                        "gateway-obs-prometheus",
+                        "prometheus",
+                        "56c1cb035add"
+                    ]
+                }
+            }
+        },
+        "ImageManifestDescriptor": {
+            "mediaType": "application/vnd.docker.distribution.manifest.v2+json",
+            "digest": "sha256:69961df6ffa67598048a31aa2822d61f3c93b91d7db24e44d9bb03f99d520da9",
+            "size": 2824,
+            "platform": {
+                "architecture": "amd64",
+                "os": "linux"
+            }
+        }
+    },
+    {
+        "Id": "26fc5f4ad1903927b6eeea0f220d477bf12e216a3ba0a2de937c8f7090fc522f",
+        "Created": "2026-12-12T07:48:07.547543363Z",
+        "Path": "/redis_exporter",
+        "Args": [],
+        "State": {
+            "Status": "running",
+            "Running": true,
+            "Paused": false,
+            "Restarting": false,
+            "OOMKilled": false,
+            "Dead": false,
+            "Pid": 12974,
+            "ExitCode": 0,
+            "Error": "",
+            "StartedAt": "2026-12-12T07:48:19.422736665Z",
+            "FinishedAt": "0001-01-01T00:00:00Z"
+        },
+        "Image": "sha256:4d0bf00eeb6b22d60acc65db79a8c324e3c18c959518c67fc65694770d5c8d72",
+        "ResolvConfPath": "/var/lib/docker/containers/26fc5f4ad1903927b6eeea0f220d477bf12e216a3ba0a2de937c8f7090fc522f/resolv.conf",
+        "HostnamePath": "/var/lib/docker/containers/26fc5f4ad1903927b6eeea0f220d477bf12e216a3ba0a2de937c8f7090fc522f/hostname",
+        "HostsPath": "/var/lib/docker/containers/26fc5f4ad1903927b6eeea0f220d477bf12e216a3ba0a2de937c8f7090fc522f/hosts",
+        "LogPath": "/var/lib/docker/containers/26fc5f4ad1903927b6eeea0f220d477bf12e216a3ba0a2de937c8f7090fc522f/26fc5f4ad1903927b6eeea0f220d477bf12e216a3ba0a2de937c8f7090fc522f-json.log",
+        "Name": "/gateway-obs-redis-exporter",
+        "RestartCount": 0,
+        "Driver": "overlayfs",
+        "Platform": "linux",
+        "MountLabel": "",
+        "ProcessLabel": "",
+        "AppArmorProfile": "",
+        "ExecIDs": null,
+        "HostConfig": {
+            "Binds": null,
+            "ContainerIDFile": "",
+            "LogConfig": {
+                "Type": "json-file",
+                "Config": {}
+            },
+            "NetworkMode": "compose_loadtest",
+            "PortBindings": {
+                "9121/tcp": [
+                    {
+                        "HostIp": "127.0.0.1",
+                        "HostPort": "9121"
+                    }
+                ]
+            },
+            "RestartPolicy": {
+                "Name": "no",
+                "MaximumRetryCount": 0
+            },
+            "AutoRemove": false,
+            "VolumeDriver": "",
+            "VolumesFrom": null,
+            "ConsoleSize": [
+                0,
+                0
+            ],
+            "CapAdd": null,
+            "CapDrop": null,
+            "CgroupnsMode": "private",
+            "Dns": null,
+            "DnsOptions": null,
+            "DnsSearch": null,
+            "ExtraHosts": [],
+            "GroupAdd": null,
+            "IpcMode": "private",
+            "Cgroup": "",
+            "Links": null,
+            "OomScoreAdj": 0,
+            "PidMode": "",
+            "Privileged": false,
+            "PublishAllPorts": false,
+            "ReadonlyRootfs": false,
+            "SecurityOpt": null,
+            "UTSMode": "",
+            "UsernsMode": "",
+            "ShmSize": 67108864,
+            "Runtime": "runc",
+            "Isolation": "",
+            "CpuShares": 0,
+            "Memory": 134217728,
+            "NanoCpus": 250000000,
+            "CgroupParent": "",
+            "BlkioWeight": 0,
+            "BlkioWeightDevice": null,
+            "BlkioDeviceReadBps": null,
+            "BlkioDeviceWriteBps": null,
+            "BlkioDeviceReadIOps": null,
+            "BlkioDeviceWriteIOps": null,
+            "CpuPeriod": 0,
+            "CpuQuota": 0,
+            "CpuRealtimePeriod": 0,
+            "CpuRealtimeRuntime": 0,
+            "CpusetCpus": "",
+            "CpusetMems": "",
+            "Devices": null,
+            "DeviceCgroupRules": null,
+            "DeviceRequests": null,
+            "MemoryReservation": 0,
+            "MemorySwap": 268435456,
+            "MemorySwappiness": null,
+            "OomKillDisable": null,
+            "PidsLimit": null,
+            "Ulimits": null,
+            "CpuCount": 0,
+            "CpuPercent": 0,
+            "IOMaximumIOps": 0,
+            "IOMaximumBandwidth": 0,
+            "MaskedPaths": [
+                "/proc/acpi",
+                "/proc/asound",
+                "/proc/interrupts",
+                "/proc/kcore",
+                "/proc/keys",
+                "/proc/latency_stats",
+                "/proc/sched_debug",
+                "/proc/scsi",
+                "/proc/timer_list",
+                "/proc/timer_stats",
+                "/sys/devices/virtual/powercap",
+                "/sys/firmware"
+            ],
+            "ReadonlyPaths": [
+                "/proc/bus",
+                "/proc/fs",
+                "/proc/irq",
+                "/proc/sys",
+                "/proc/sysrq-trigger"
+            ]
+        },
+        "Storage": {
+            "RootFS": {
+                "Snapshot": {
+                    "Name": "overlayfs"
+                }
+            }
+        },
+        "Mounts": [],
+        "Config": {
+            "Hostname": "26fc5f4ad190",
+            "Domainname": "",
+            "User": "59000:59000",
+            "AttachStdin": false,
+            "AttachStdout": true,
+            "AttachStderr": true,
+            "ExposedPorts": {
+                "9121/tcp": {}
+            },
+            "Tty": false,
+            "OpenStdin": false,
+            "StdinOnce": false,
+            "Env": [
+                "REDIS_ADDR=redis://redis:6379",
+                "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            ],
+            "Cmd": null,
+            "Image": "oliver006/redis_exporter:v1.61.0",
+            "Volumes": null,
+            "WorkingDir": "",
+            "Entrypoint": [
+                "/redis_exporter"
+            ],
+            "Labels": {
+                "com.docker.compose.config-hash": "87e2e345cdda074521e1616c56bcb006167fb88c67fdcad052d08355212b0ff4",
+                "com.docker.compose.container-number": "1",
+                "com.docker.compose.depends_on": "redis:service_healthy:false",
+                "com.docker.compose.image": "sha256:fb71d26e67778152d2db89fdffc32e4b2245e969268c4f292d0e04b7edc44fb1",
+                "com.docker.compose.oneoff": "False",
+                "com.docker.compose.project": "compose",
+                "com.docker.compose.project.config_files": "D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\deployments\\compose\\docker-compose.yml,D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\deployments\\compose\\docker-compose.observability.yml,D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\deployments\\compose\\docker-compose.loadtest.yml",
+                "com.docker.compose.project.working_dir": "D:\\PROJECTS\\High-Throughput Distributed Rate Limiter \u0026 API Gateway\\deployments\\compose",
+                "com.docker.compose.replace": "gateway-obs-redis-exporter",
+                "com.docker.compose.service": "redis_exporter",
+                "com.docker.compose.version": "5.5.1",
+                "org.opencontainers.image.created": "2024-06-09T17:28:53Z",
+                "org.opencontainers.image.revision": "e9871c1465679cd3543953f57bd4d015bc73c990",
+                "org.opencontainers.image.source": "https://github.com/oliver006/redis_exporter.git",
+                "org.opencontainers.image.url": "https://github.com/oliver006/redis_exporter"
+            }
+        },
+        "NetworkSettings": {
+            "SandboxID": "88312c32527a827c1f87530f6ab61416b156c7772c169ccc8110c50ba09a8e64",
+            "SandboxKey": "/var/run/docker/netns/88312c32527a",
+            "Ports": {
+                "9121/tcp": [
+                    {
+                        "HostIp": "127.0.0.1",
+                        "HostPort": "9121"
+                    }
+                ]
+            },
+            "Networks": {
+                "compose_loadtest": {
+                    "IPAMConfig": null,
+                    "Links": null,
+                    "Aliases": [
+                        "gateway-obs-redis-exporter",
+                        "redis_exporter"
+                    ],
+                    "DriverOpts": null,
+                    "GwPriority": 0,
+                    "NetworkID": "d8636b2c17721d5b3dc0aea790e663c7afd22cee13990a33cf4fa68572a7b3f7",
+                    "EndpointID": "82251b2c5ed1a04f96f98911955f1df83a7ef17a67784a0b6b3a61e630ec9cd6",
+                    "Gateway": "172.28.0.1",
+                    "IPAddress": "172.28.0.7",
+                    "MacAddress": "c6:73:ec:5e:16:02",
+                    "IPPrefixLen": 16,
+                    "IPv6Gateway": "",
+                    "GlobalIPv6Address": "",
+                    "GlobalIPv6PrefixLen": 0,
+                    "DNSNames": [
+                        "gateway-obs-redis-exporter",
+                        "redis_exporter",
+                        "26fc5f4ad190"
+                    ]
+                }
+            }
+        },
+        "ImageManifestDescriptor": {
+            "mediaType": "application/vnd.docker.distribution.manifest.v2+json",
+            "digest": "sha256:fb71d26e67778152d2db89fdffc32e4b2245e969268c4f292d0e04b7edc44fb1",
+            "size": 945,
+            "platform": {
+                "architecture": "amd64",
+                "os": "linux"
+            }
+        }
+    }
+]

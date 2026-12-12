@@ -2,7 +2,7 @@
 
 A Go-based distributed API gateway and rate limiter designed to enforce consistent per-client traffic policies across multiple gateway replicas backed by Redis, with explicit failure-handling semantics, circuit breaking, load shedding, and observability.
 
-> **Current status (Module 16):** Opt-in `pprof` profiling on the isolated admin listener (`GATEWAY_PPROF_*`), full-chain synthetic/loopback benchmark harness (`test/bench`), hot-path optimizations (`BufferPool`, lazy request-ID logger, lock-free SplitMix64 request IDs, precomputed API-key `ClientHash` + canonical header lookups, clean-path URL reuse & single-pass `AttemptState`), GC/runtime analysis, allocation regression guard (`TestGatewayFullAllocsPerRun`), and Module 15 dashboards/alerts/logging are implemented. Full k6 load/chaos scenarios and production Docker hardening remain planned (Modules 17–20).
+> **Current status (Module 17):** Open-model `k6` load & stress testing (`S0`–`S7`), single-host Compose resource/Prometheus capture, `cmd/benchreport` Markdown generation, and `248` full calibration/matrix runs + `9` smoke runs are complete and documented in [docs/LOADTEST.md](docs/LOADTEST.md) and [docs/BENCHMARKS.md](docs/BENCHMARKS.md). Production Docker hardening and chaos injection remain planned (Modules 18–20).
 
 ## Prerequisites
 
@@ -84,6 +84,16 @@ make vet           # go vet ./...
 make fmt           # fails if any Go file needs gofmt
 make bench-tools   # installs pinned benchstat tool cleanly outside go.mod
 make bench         # runs -count=10 full gateway benchmarks with -benchmem
+```
+
+### Load & Stress Testing (`k6` + Compose Overlay, Module 17)
+
+```sh
+make loadtest-smoke       # smoke-test all 9 k6 scenarios against Compose
+make loadtest-calibrate   # run S0 capacity probes and regenerate loadtest/rates.json
+make loadtest-matrix      # run full S1-S7 matrix (set SKIP_EXISTING=true to resume)
+make loadtest-report      # regenerate benchreport tables inside docs/BENCHMARKS.md
+make loadtest-down        # tear down the loadtest Compose stack
 ```
 
 ## Routes & Policy File Schema
@@ -232,7 +242,8 @@ See [configs/gateway.example.json](configs/gateway.example.json) for a full exam
 - [docs/LOGGING.md](docs/LOGGING.md): Access-log JSON schema, volume control, correlation (`logging.FromContext`), redaction, and sample outputs.
 - [docs/OPERATIONS.md](docs/OPERATIONS.md): Alert playbooks, dashboard guide, latency caveats, and observability stack commands.
 - [docs/PROFILING.md](docs/PROFILING.md): Isolated `pprof` workflow, `scripts/capture_profiles.sh`, `gctrace` reading, `GOGC`/`GOMEMLIMIT` measurements, and Go 1.26 `GOMAXPROCS`.
-- [docs/BENCHMARKS.md](docs/BENCHMARKS.md): Full-chain benchmark methodology, interleaved `benchstat` before/after comparison, top allocation sites, and environment caveats.
+- [docs/BENCHMARKS.md](docs/BENCHMARKS.md): Full-chain benchmark methodology, interleaved `benchstat` before/after comparison, top allocation sites, Module 17 `k6` load-test results, and environment caveats.
+- [docs/LOADTEST.md](docs/LOADTEST.md): Open-model `k6 v2.2.0` methodology, validity rules, error-rate definitions, and threats to validity.
 - [ARCHITECTURE.md](ARCHITECTURE.md): Request lifecycle, security choices, and limitations.
 - [DEVELOPMENT.md](DEVELOPMENT.md): Contributor workflow and coding standards.
 - [docs/PROGRESS.md](docs/PROGRESS.md): Module-by-module implementation tracker.

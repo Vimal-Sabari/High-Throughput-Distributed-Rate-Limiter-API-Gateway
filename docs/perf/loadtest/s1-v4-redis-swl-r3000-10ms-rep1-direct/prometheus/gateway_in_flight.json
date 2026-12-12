@@ -1,0 +1,1 @@
+{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"gateway_http_in_flight_requests","instance":"gateway-1:9102","job":"gateway"},"values":[[1797072513,"0"],[1797072518,"0"],[1797072523,"0"],[1797072528,"0"],[1797072533,"0"],[1797072538,"0"],[1797072543,"0"]]}]}}

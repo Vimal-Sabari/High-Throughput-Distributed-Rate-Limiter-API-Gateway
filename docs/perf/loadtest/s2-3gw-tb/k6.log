@@ -1,0 +1,138 @@
+ Container gateway-loadtest-k6 Creating 
+ Container gateway-loadtest-k6 Created 
+
+         /\      Grafana   /‾‾/  
+    /\  /  \     |\  __   /  /   
+   /  \/    \    | |/ /  /   ‾‾\ 
+  /          \   |   (  |  (‾)  |
+ / __________ \  |_|\_\  \_____/ 
+
+
+     execution: local
+        script: /loadtest/k6/scenarios/enforcement.js
+        output: -
+
+     scenarios: (100.00%) 1 scenario, 160 max VUs, 22s max duration (incl. graceful stop):
+              * measure: 800.00 iterations/s for 20s (maxVUs: 80-160, gracefulStop: 2s)
+
+
+running (01.0s), 001/080 VUs, 774 complete and 0 interrupted iterations
+measure   [   5% ] 001/080 VUs  01.0s/20s  800.00 iters/s
+
+running (02.0s), 001/080 VUs, 1575 complete and 0 interrupted iterations
+measure   [  10% ] 001/080 VUs  02.0s/20s  800.00 iters/s
+
+running (03.0s), 000/080 VUs, 2374 complete and 0 interrupted iterations
+measure   [  15% ] 000/080 VUs  03.0s/20s  800.00 iters/s
+
+running (04.0s), 001/080 VUs, 3174 complete and 0 interrupted iterations
+measure   [  20% ] 001/080 VUs  04.0s/20s  800.00 iters/s
+
+running (05.0s), 001/080 VUs, 3974 complete and 0 interrupted iterations
+measure   [  25% ] 001/080 VUs  05.0s/20s  800.00 iters/s
+
+running (06.0s), 001/080 VUs, 4774 complete and 0 interrupted iterations
+measure   [  30% ] 001/080 VUs  06.0s/20s  800.00 iters/s
+
+running (07.0s), 001/080 VUs, 5574 complete and 0 interrupted iterations
+measure   [  35% ] 001/080 VUs  07.0s/20s  800.00 iters/s
+
+running (08.0s), 000/080 VUs, 6374 complete and 0 interrupted iterations
+measure   [  40% ] 000/080 VUs  08.0s/20s  800.00 iters/s
+
+running (09.0s), 000/080 VUs, 7175 complete and 0 interrupted iterations
+measure   [  45% ] 000/080 VUs  09.0s/20s  800.00 iters/s
+
+running (10.0s), 001/080 VUs, 7974 complete and 0 interrupted iterations
+measure   [  50% ] 001/080 VUs  10.0s/20s  800.00 iters/s
+
+running (11.0s), 000/080 VUs, 8775 complete and 0 interrupted iterations
+measure   [  55% ] 000/080 VUs  11.0s/20s  800.00 iters/s
+
+running (12.0s), 001/080 VUs, 9574 complete and 0 interrupted iterations
+measure   [  60% ] 001/080 VUs  12.0s/20s  800.00 iters/s
+
+running (13.0s), 000/080 VUs, 10374 complete and 0 interrupted iterations
+measure   [  65% ] 000/080 VUs  13.0s/20s  800.00 iters/s
+
+running (14.0s), 001/080 VUs, 11174 complete and 0 interrupted iterations
+measure   [  70% ] 001/080 VUs  14.0s/20s  800.00 iters/s
+
+running (15.0s), 000/080 VUs, 11974 complete and 0 interrupted iterations
+measure   [  75% ] 000/080 VUs  15.0s/20s  800.00 iters/s
+
+running (16.0s), 001/080 VUs, 12774 complete and 0 interrupted iterations
+measure   [  80% ] 001/080 VUs  16.0s/20s  800.00 iters/s
+
+running (17.0s), 001/080 VUs, 13574 complete and 0 interrupted iterations
+measure   [  85% ] 001/080 VUs  17.0s/20s  800.00 iters/s
+
+running (18.0s), 001/080 VUs, 14374 complete and 0 interrupted iterations
+measure   [  90% ] 001/080 VUs  18.0s/20s  800.00 iters/s
+
+running (19.0s), 000/080 VUs, 15175 complete and 0 interrupted iterations
+measure   [  95% ] 000/080 VUs  19.0s/20s  800.00 iters/s
+
+running (20.0s), 000/080 VUs, 15975 complete and 0 interrupted iterations
+measure   [ 100% ] 000/080 VUs  20.0s/20s  800.00 iters/s
+
+
+  █ THRESHOLDS 
+
+    dropped_iterations{scenario:measure}
+    ✓ 'count==0' count=0
+
+    http_req_duration{phase:measure}
+    ✓ 'p(99)<60000' p(99)=1.01ms
+
+    http_req_failed{phase:measure}
+    ✓ 'rate==0' rate=0.00%
+
+    http_reqs{phase:measure}
+    ✓ 'count>=0' count=16001
+
+    lt_status_429
+    ✓ 'count>0' count=11902
+
+
+  █ TOTAL RESULTS 
+
+    checks_total.......: 16001   800.075257/s
+    checks_succeeded...: 100.00% 16001 out of 16001
+    checks_failed......: 0.00%   0 out of 16001
+
+    ✓ status is 200 or 429
+
+    CUSTOM
+    lt_err_rate_limit_exceeded.....: 11902  595.118787/s
+    lt_measure_duration_ms.........: min=193.05µs avg=413.29µs med=341.92µs p(50)=341.92µs p(90)=622.37µs p(95)=697.18µs p(99)=1.01ms max=18.85ms
+    lt_measure_reqs................: 16001  800.075257/s
+    lt_status_2xx..................: 4099   204.95647/s
+    lt_status_429..................: 11902  595.118787/s
+
+    HTTP
+    http_req_duration..............: min=193.05µs avg=413.29µs med=341.92µs p(50)=341.92µs p(90)=622.37µs p(95)=697.18µs p(99)=1.01ms max=18.85ms
+      { expected_response:true }...: min=193.05µs avg=413.29µs med=341.92µs p(50)=341.92µs p(90)=622.37µs p(95)=697.18µs p(99)=1.01ms max=18.85ms
+      { phase:measure }............: min=193.05µs avg=413.29µs med=341.92µs p(50)=341.92µs p(90)=622.37µs p(95)=697.18µs p(99)=1.01ms max=18.85ms
+    http_req_failed................: 0.00%  0 out of 16001
+      { phase:measure }............: 0.00%  0 out of 16001
+    http_reqs......................: 16001  800.075257/s
+      { phase:measure }............: 16001  800.075257/s
+
+    EXECUTION
+    dropped_iterations.............: 0      0/s
+      { scenario:measure }.........: 0      0/s
+    iteration_duration.............: min=283.18µs avg=545.63µs med=462.6µs  p(50)=462.6µs  p(90)=738.53µs p(95)=827.48µs p(99)=1.24ms max=34.62ms
+    iterations.....................: 16001  800.075257/s
+    vus............................: 0      min=0          max=1 
+    vus_max........................: 80     min=80         max=80
+
+    NETWORK
+    data_received..................: 6.7 MB 337 kB/s
+    data_sent......................: 1.9 MB 96 kB/s
+
+
+
+
+running (20.0s), 000/080 VUs, 16001 complete and 0 interrupted iterations
+measure ✓ [ 100% ] 000/080 VUs  20s  800.00 iters/s

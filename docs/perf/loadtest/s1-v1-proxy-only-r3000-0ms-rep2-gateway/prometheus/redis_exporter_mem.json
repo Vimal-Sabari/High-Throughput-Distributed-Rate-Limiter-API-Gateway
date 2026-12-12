@@ -1,0 +1,1 @@
+{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"redis_memory_used_bytes","instance":"redis_exporter:9121","job":"redis"},"values":[[1797062326,"1247360"],[1797062331,"1247360"],[1797062336,"1247360"],[1797062341,"1247360"],[1797062346,"1247360"],[1797062351,"1247360"],[1797062356,"1247360"]]}]}}

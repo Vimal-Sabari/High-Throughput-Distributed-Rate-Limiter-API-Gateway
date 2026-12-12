@@ -218,7 +218,7 @@ func RenderScenariosTable(runs []RunArtifact) string {
 			continue
 		}
 		sc := strings.ToLower(r.Manifest.Scenario)
-		if !strings.Contains(sc, "stress") && !strings.Contains(sc, "scale") {
+		if !strings.Contains(sc, "stress") && !strings.Contains(sc, "scal") {
 			continue
 		}
 		var stages []string

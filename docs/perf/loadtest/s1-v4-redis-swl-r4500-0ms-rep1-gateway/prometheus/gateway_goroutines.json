@@ -1,0 +1,1 @@
+{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"go_goroutines","instance":"gateway-1:9102","job":"gateway"},"values":[[1797071768,"354"],[1797071773,"354"],[1797071778,"354"],[1797071783,"625"],[1797071788,"625"],[1797071793,"625"],[1797071798,"628"]]}]}}

@@ -113,3 +113,11 @@ make compose-down
   - `go test -v ./test/bench`: Runs `TestGatewayFullAllocsPerRun` (`testing.AllocsPerRun` regression guard on synthetic `Full`).
 - **Runtime `GOMAXPROCS` Policy:** Go `1.26.0` enables `containermaxprocs=1` and `updatemaxprocs=1` by default (`go doc runtime.GOMAXPROCS`), automatically bounding `GOMAXPROCS` to Linux cgroup CPU quotas without adding a third-party `automaxprocs` dependency.
 - **Module 16 Host Caveats:** Benchmarks ran on a `13th Gen Intel(R) Core(TM) i7-13700HX` (`24` CPUs, Windows `Balanced` power plan) without a local Redis server (`Full_Redis` skipped) or Graphviz `dot` (`go tool pprof -top` / Web UI used instead of SVG export); see [docs/BENCHMARKS.md](docs/BENCHMARKS.md) and [docs/perf/OPTIMIZATION_LOG.md](docs/perf/OPTIMIZATION_LOG.md) for interleaved A/B methodology and raw results.
+
+## Load & Stress Testing Tooling (Module 17)
+
+- **Zero new Go dependencies:** `internal/benchreport` and `cmd/benchreport` use strictly the Go standard library plus `internal/quotacheck` (for `TokenBucketBound` and `SlidingWindowBound` S2 verdict checks).
+- **Pinned `k6` version:** `grafana/k6:2.2.0` (matching Windows host binary `k6.exe v2.2.0`, `commit/00a9a1b7f5`, `go1.26.5`). Containerized runs join `deployments/compose/docker-compose.loadtest.yml` under `profiles: ["k6"]` with explicit `cpus`/`mem_limit` caps (`3.0` CPUs, `1024m` for `k6`).
+- **Scope & Rig Caveats:**
+  - Single-host Windows Docker Desktop (`i7-13700HX`, WSL2 bridge) over synthetic `mockbackend` (`/load`) with `30m` soak duration — non-transferable to Linux multi-host bare-metal clusters.
+  - Under Git Bash on Windows, run scripts (`scripts/loadtest/*.sh`) with `MSYS_NO_PATHCONV=1` / `MSYS2_ARG_CONV_EXCL="*"` (already set inside `scripts/loadtest/run_scenario.sh`) and invoke Git Bash (`C:\Program Files\Git\bin\bash.exe`), not WSL `bash.exe`, so `docker compose` volume mounts and socket resolution match Windows Docker Desktop.

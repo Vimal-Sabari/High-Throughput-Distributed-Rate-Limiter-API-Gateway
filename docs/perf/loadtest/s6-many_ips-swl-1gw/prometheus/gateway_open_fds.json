@@ -1,0 +1,1 @@
+{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"process_open_fds","instance":"gateway-1:9102","job":"gateway"},"values":[[1797078317,"233"],[1797078322,"233"],[1797078327,"233"],[1797078332,"412"],[1797078337,"412"],[1797078342,"412"],[1797078347,"411"]]}]}}

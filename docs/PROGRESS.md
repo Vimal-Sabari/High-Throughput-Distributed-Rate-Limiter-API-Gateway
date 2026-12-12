@@ -18,7 +18,7 @@
 | 14 | Prometheus metrics exposition | Completed |
 | 15 | Docker Compose stack, Prometheus & Grafana dashboards, structured access logging, and runbook | Completed |
 | 16 | Profiling (`pprof`) and hot-path optimization | Completed |
-| 17 | k6 load tests and chaos / failure-injection tests | Planned |
-| 18 | Multi-replica distributed correctness integration suite | Planned |
-| 19 | Operational hardening and configuration/API reference | Planned |
+| 17 | Load and stress testing with `k6` (`S0`–`S7`), resource/Prometheus capture, and `benchreport` | Completed |
+| 18 | Production Docker hardening and Compose deployment | Planned |
+| 19 | Chaos / failure-injection and multi-replica resilience integration suite | Planned |
 | 20 | Final benchmarking report and documentation polish | Planned |
