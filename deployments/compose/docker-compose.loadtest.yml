@@ -1,0 +1,119 @@
+# TEST-ONLY LOADTEST COMPOSE OVERLAY (Module 17).
+# Combine with Module 10 (docker-compose.yml) and Module 15 (docker-compose.observability.yml):
+#   docker compose -f deployments/compose/docker-compose.yml \
+#     -f deployments/compose/docker-compose.observability.yml \
+#     -f deployments/compose/docker-compose.loadtest.yml ...
+#
+# WARNING: For S6b/S6c synthetic multi-client scenarios ONLY, LT_TRUSTED_PROXIES may be set to
+# the dedicated Compose subnet CIDR (172.28.0.0/16). Never enable bridge CIDR proxy trust in production.
+services:
+  redis:
+    cpus: ${LT_REDIS_CPUS:-1.5}
+    mem_limit: ${LT_REDIS_MEM:-512m}
+    networks:
+      - loadtest
+
+  mockbackend:
+    cpus: ${LT_BACKEND_CPUS:-2.0}
+    mem_limit: ${LT_BACKEND_MEM:-512m}
+    ports:
+      - "127.0.0.1:${LT_BACKEND_PORT:-9000}:9000"
+    networks:
+      - loadtest
+
+  gateway-1:
+    cpus: ${LT_GW_CPUS:-2.0}
+    mem_limit: ${LT_GW_MEM:-512m}
+    volumes:
+      - ${LT_ROUTES_FILE:-../../loadtest/config/routes.full.json}:/etc/gateway/routes.json:ro
+    environment:
+      GATEWAY_LIMITER_BACKEND: ${LT_LIMITER_BACKEND:-redis}
+      GATEWAY_REDIS_REQUIRE_ON_START: ${LT_REDIS_REQUIRE:-false}
+      GATEWAY_LOG_LEVEL: ${LT_LOG_LEVEL:-info}
+      GATEWAY_ACCESS_LOG_MODE: ${LT_ACCESS_LOG_MODE:-all}
+      GATEWAY_ACCESS_LOG_MAX_PER_SECOND: ${LT_ACCESS_LOG_MAX_PER_SECOND:-50}
+      GATEWAY_PPROF_ENABLED: ${LT_PPROF_ENABLED:-false}
+      GATEWAY_MAX_CONNECTIONS: ${LT_MAX_CONNECTIONS:-10000}
+      GATEWAY_MAX_IN_FLIGHT: ${LT_MAX_IN_FLIGHT:-5000}
+      GATEWAY_QUEUE_SIZE: ${LT_QUEUE_SIZE:-0}
+      # TEST-ONLY: non-empty only when LT_TRUSTED_PROXIES=172.28.0.0/16 for S6b/S6c many-client scenarios.
+      GATEWAY_TRUSTED_PROXIES: ${LT_TRUSTED_PROXIES:-}
+    networks:
+      - loadtest
+
+  gateway-2:
+    cpus: ${LT_GW_CPUS:-2.0}
+    mem_limit: ${LT_GW_MEM:-512m}
+    volumes:
+      - ${LT_ROUTES_FILE:-../../loadtest/config/routes.full.json}:/etc/gateway/routes.json:ro
+    environment:
+      GATEWAY_LIMITER_BACKEND: ${LT_LIMITER_BACKEND:-redis}
+      GATEWAY_REDIS_REQUIRE_ON_START: ${LT_REDIS_REQUIRE:-false}
+      GATEWAY_LOG_LEVEL: ${LT_LOG_LEVEL:-info}
+      GATEWAY_ACCESS_LOG_MODE: ${LT_ACCESS_LOG_MODE:-all}
+      GATEWAY_ACCESS_LOG_MAX_PER_SECOND: ${LT_ACCESS_LOG_MAX_PER_SECOND:-50}
+      GATEWAY_PPROF_ENABLED: ${LT_PPROF_ENABLED:-false}
+      GATEWAY_MAX_CONNECTIONS: ${LT_MAX_CONNECTIONS:-10000}
+      GATEWAY_MAX_IN_FLIGHT: ${LT_MAX_IN_FLIGHT:-5000}
+      GATEWAY_QUEUE_SIZE: ${LT_QUEUE_SIZE:-0}
+      # TEST-ONLY: non-empty only when LT_TRUSTED_PROXIES=172.28.0.0/16 for S6b/S6c many-client scenarios.
+      GATEWAY_TRUSTED_PROXIES: ${LT_TRUSTED_PROXIES:-}
+    networks:
+      - loadtest
+
+  gateway-3:
+    cpus: ${LT_GW_CPUS:-2.0}
+    mem_limit: ${LT_GW_MEM:-512m}
+    volumes:
+      - ${LT_ROUTES_FILE:-../../loadtest/config/routes.full.json}:/etc/gateway/routes.json:ro
+    environment:
+      GATEWAY_LIMITER_BACKEND: ${LT_LIMITER_BACKEND:-redis}
+      GATEWAY_REDIS_REQUIRE_ON_START: ${LT_REDIS_REQUIRE:-false}
+      GATEWAY_LOG_LEVEL: ${LT_LOG_LEVEL:-info}
+      GATEWAY_ACCESS_LOG_MODE: ${LT_ACCESS_LOG_MODE:-all}
+      GATEWAY_ACCESS_LOG_MAX_PER_SECOND: ${LT_ACCESS_LOG_MAX_PER_SECOND:-50}
+      GATEWAY_PPROF_ENABLED: ${LT_PPROF_ENABLED:-false}
+      GATEWAY_MAX_CONNECTIONS: ${LT_MAX_CONNECTIONS:-10000}
+      GATEWAY_MAX_IN_FLIGHT: ${LT_MAX_IN_FLIGHT:-5000}
+      GATEWAY_QUEUE_SIZE: ${LT_QUEUE_SIZE:-0}
+      # TEST-ONLY: non-empty only when LT_TRUSTED_PROXIES=172.28.0.0/16 for S6b/S6c many-client scenarios.
+      GATEWAY_TRUSTED_PROXIES: ${LT_TRUSTED_PROXIES:-}
+    networks:
+      - loadtest
+
+  redis_exporter:
+    cpus: ${LT_EXPORTER_CPUS:-0.25}
+    mem_limit: ${LT_EXPORTER_MEM:-128m}
+    networks:
+      - loadtest
+
+  prometheus:
+    cpus: ${LT_PROM_CPUS:-1.0}
+    mem_limit: ${LT_PROM_MEM:-1024m}
+    networks:
+      - loadtest
+
+  grafana:
+    cpus: ${LT_GRAFANA_CPUS:-0.5}
+    mem_limit: ${LT_GRAFANA_MEM:-256m}
+    networks:
+      - loadtest
+
+  k6:
+    image: grafana/k6:2.2.0
+    container_name: gateway-loadtest-k6
+    profiles: ["k6"]
+    cpus: ${LT_K6_CPUS:-3.0}
+    mem_limit: ${LT_K6_MEM:-1024m}
+    volumes:
+      - ../../loadtest:/loadtest:ro
+      - ../../docs/perf/loadtest:/results
+    networks:
+      - loadtest
+
+networks:
+  loadtest:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/16

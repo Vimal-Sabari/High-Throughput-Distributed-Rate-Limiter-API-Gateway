@@ -18,6 +18,22 @@ import (
 	"time"
 )
 
+const (
+	defaultLoadSize = 256
+	maxLoadSize     = 1 << 20 // 1 MiB safety bound for /load responses
+)
+
+var constLoadPayload = buildLoadPayload(maxLoadSize)
+
+func buildLoadPayload(n int) []byte {
+	const pattern = "0123456789abcdef"
+	buf := make([]byte, n)
+	for i := 0; i < n; i++ {
+		buf[i] = pattern[i%len(pattern)]
+	}
+	return buf
+}
+
 func main() {
 	os.Exit(run())
 }
@@ -28,7 +44,6 @@ func run() int {
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 
-	echo := makeEchoHandler(*addr)
 	var healthy atomic.Bool
 	healthy.Store(true)
 	var mode atomic.Value
@@ -37,33 +52,7 @@ func run() int {
 	var maxConns atomic.Int64
 	var totalReqs atomic.Uint64
 
-	wrapMode := func(next http.HandlerFunc) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			totalReqs.Add(1)
-			cur := currentConns.Add(1)
-			for {
-				prev := maxConns.Load()
-				if cur <= prev || maxConns.CompareAndSwap(prev, cur) {
-					break
-				}
-			}
-			defer currentConns.Add(-1)
-			makeModeHandler(&mode, next)(w, r)
-		}
-	}
-
-	mux := http.NewServeMux()
-	mux.HandleFunc("/healthz", makeHealthzHandler(&healthy))
-	mux.HandleFunc("/admin/health", makeAdminHealthHandler(&healthy))
-	mux.HandleFunc("/admin/mode", makeAdminModeHandler(&mode))
-	mux.HandleFunc("/admin/stats", makeAdminStatsHandler(&currentConns, &maxConns, &totalReqs))
-	mux.HandleFunc("/echo", wrapMode(echo))
-	mux.HandleFunc("/status", wrapMode(handleStatus))
-	mux.HandleFunc("/slow", wrapMode(handleSlow))
-	mux.HandleFunc("/busy", wrapMode(handleBusy))
-	mux.HandleFunc("/stream", wrapMode(handleStream))
-	// Also echo prefixed paths (e.g. /users/echo, /orders/items) when testing routed pools.
-	mux.HandleFunc("/", wrapMode(echo))
+	mux := newHandler(*addr, &healthy, &mode, &currentConns, &maxConns, &totalReqs)
 
 	srv := &http.Server{
 		Addr:              *addr,
@@ -100,6 +89,95 @@ func run() int {
 		<-errCh
 		return 0
 	}
+}
+
+func handleLoad(w http.ResponseWriter, r *http.Request) {
+	if r.Body != nil && r.Body != http.NoBody && r.ContentLength != 0 {
+		_, _ = io.Copy(io.Discard, r.Body)
+	}
+
+	var delay time.Duration
+	if rawDelay := r.URL.Query().Get("delay"); rawDelay != "" {
+		d, err := time.ParseDuration(rawDelay)
+		if err != nil || d < 0 {
+			w.Header()["Content-Type"] = []string{"application/json; charset=utf-8"}
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"invalid delay duration"}`))
+			return
+		}
+		delay = d
+	}
+
+	size := defaultLoadSize
+	if rawSize := r.URL.Query().Get("size"); rawSize != "" {
+		s, err := strconv.Atoi(rawSize)
+		if err != nil || s < 0 || s > maxLoadSize {
+			w.Header()["Content-Type"] = []string{"application/json; charset=utf-8"}
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"invalid size parameter; expected 0..1048576"}`))
+			return
+		}
+		size = s
+	}
+
+	if delay > 0 {
+		timer := time.NewTimer(delay)
+		select {
+		case <-timer.C:
+		case <-r.Context().Done():
+			timer.Stop()
+			return
+		}
+	}
+
+	hdr := w.Header()
+	hdr["Content-Type"] = []string{"application/octet-stream"}
+	hdr["Content-Length"] = []string{strconv.Itoa(size)}
+	w.WriteHeader(http.StatusOK)
+	if size > 0 && r.Method != http.MethodHead {
+		_, _ = w.Write(constLoadPayload[:size])
+	}
+}
+
+func newHandler(
+	addr string,
+	healthy *atomic.Bool,
+	mode *atomic.Value,
+	currentConns *atomic.Int64,
+	maxConns *atomic.Int64,
+	totalReqs *atomic.Uint64,
+) http.Handler {
+	echo := makeEchoHandler(addr)
+	wrapMode := func(next http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			totalReqs.Add(1)
+			cur := currentConns.Add(1)
+			for {
+				prev := maxConns.Load()
+				if cur <= prev || maxConns.CompareAndSwap(prev, cur) {
+					break
+				}
+			}
+			defer currentConns.Add(-1)
+			makeModeHandler(mode, next)(w, r)
+		}
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", makeHealthzHandler(healthy))
+	mux.HandleFunc("/admin/health", makeAdminHealthHandler(healthy))
+	mux.HandleFunc("/admin/mode", makeAdminModeHandler(mode))
+	mux.HandleFunc("/admin/stats", makeAdminStatsHandler(currentConns, maxConns, totalReqs))
+	mux.HandleFunc("/load", wrapMode(handleLoad))
+	mux.HandleFunc("/load/", wrapMode(handleLoad))
+	mux.HandleFunc("/echo", wrapMode(echo))
+	mux.HandleFunc("/status", wrapMode(handleStatus))
+	mux.HandleFunc("/slow", wrapMode(handleSlow))
+	mux.HandleFunc("/busy", wrapMode(handleBusy))
+	mux.HandleFunc("/stream", wrapMode(handleStream))
+	// Also echo prefixed paths (e.g. /users/echo, /orders/items) when testing routed pools.
+	mux.HandleFunc("/", wrapMode(echo))
+	return mux
 }
 
 func makeHealthzHandler(healthy *atomic.Bool) http.HandlerFunc {

@@ -1,0 +1,12 @@
+{
+  "generated_at_utc": "2026-12-06T15:10:42Z",
+  "calibration_verdict": "gateway knee reached while backend and k6 remained below 70% CPU convention",
+  "bottleneck": "gateway",
+  "r_backend_max": 27757,
+  "r_k6_max": 12000,
+  "r_gw_sat": 6000,
+  "r_sat": 6000,
+  "r_25": 1500,
+  "r_50": 3000,
+  "r_75": 4500
+}

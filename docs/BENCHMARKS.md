@@ -85,3 +85,32 @@ Deterministic guard in [test/bench/allocs_test.go](../test/bench/allocs_test.go)
 - **Laptop hardware vs. production servers:** Numbers measured on a Windows 11 laptop (`Balanced` power plan) with hybrid P/E cores reflect relative before/after software efficiency (`-71.3%` `B/op`, `-12.8%` `allocs/op`, `-47%` interleaved geomean latency) and must not be extrapolated to Linux bare-metal / VM server capacity targets.
 - **Synthetic vs. real network & Redis:** `BenchmarkGatewaySynthetic` omits TCP sockets, TLS handshakes, and backend think time; local host lacked a running Redis server (`GATEWAY_TEST_REDIS_ADDR` unset -> `Full_Redis` skipped), Docker Desktop (`quotacheck` live stack skipped), and Graphviz `dot` (SVG `pprof` graphs unavailable locally).
 - **Single-node scope:** Multi-host network jitter, tail queueing under external open-loop load, and Redis client replacement (`go-redis/v9` vs pipelined/RESP3 `rueidis`) remain outside Module 16's implementation scope and will be benchmarked under Module 17+.
+
+---
+
+## 6. Load & Stress Testing Results (Module 17 — Generated)
+
+See [docs/LOADTEST.md](LOADTEST.md) for methodology, validity rules, error-rate definitions, and threats to validity. Tables below are generated deterministically by `cmd/benchreport`.
+
+### Run Summary Matrix
+
+<!-- benchreport:begin id=runs -->
+*Pending Stage 3 execution (run `make loadtest-report` after Stage 2 calibration & Stage 3 matrix runs).*
+<!-- benchreport:end -->
+
+### Gateway-Added Latency (`DIRECT` vs. `GATEWAY` Percentile Shifts)
+
+<!-- benchreport:begin id=shifts -->
+*Pending Stage 3 interleaved S1 runs (run `make loadtest-report` after Stage 3 completion).*
+<!-- benchreport:end -->
+
+### Scenario Deep-Dives (S2–S7)
+
+<!-- benchreport:begin id=scenarios -->
+*Pending Stage 3 S2–S7 runs (run `make loadtest-report` after Stage 3 completion).*
+<!-- benchreport:end -->
+
+### Experimental targets from the project brief: 25,000 RPS and p99 gateway overhead under 1.8 ms
+
+*Pending Stage 2/3 measurements under the documented single-host Compose constraints.*
+

@@ -1,0 +1,155 @@
+ Container gateway-loadtest-k6 Creating 
+ Container gateway-loadtest-k6 Created 
+
+         /\      Grafana   /‾‾/  
+    /\  /  \     |\  __   /  /   
+   /  \/    \    | |/ /  /   ‾‾\ 
+  /          \   |   (  |  (‾)  |
+ / __________ \  |_|\_\  \_____/ 
+
+
+     execution: local
+        script: /loadtest/k6/scenarios/stress_ramp.js
+        output: -
+
+     scenarios: (100.00%) 2 scenarios, 44 max VUs, 16s max duration (incl. graceful stop):
+              * warmup: 10.00 iterations/s for 2s (maxVUs: 4-20, gracefulStop: 5s)
+              * measure: Up to 40.00 iterations/s for 9s over 3 stages (maxVUs: 8-24, startTime: 2s, gracefulStop: 5s)
+
+
+running (01.0s), 00/12 VUs, 10 complete and 0 interrupted iterations
+warmup    [  50% ] 00/04 VUs  1.0s/2s  10.00 iters/s
+measure • [   0% ] waiting    1.0s    
+
+running (02.0s), 00/12 VUs, 20 complete and 0 interrupted iterations
+warmup    [ 100% ] 00/04 VUs  2.0s/2s  10.00 iters/s
+measure • [   0% ] waiting    0.0s    
+
+running (03.0s), 00/12 VUs, 29 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 00/04 VUs  2s       10.00 iters/s
+measure   [  11% ] 00/08 VUs  1.0s/9s  10.00 iters/s
+
+running (04.0s), 00/12 VUs, 39 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 00/04 VUs  2s       10.00 iters/s
+measure   [  22% ] 00/08 VUs  2.0s/9s  10.00 iters/s
+
+running (05.0s), 00/12 VUs, 49 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 00/04 VUs  2s       10.00 iters/s
+measure   [  33% ] 00/08 VUs  3.0s/9s  10.00 iters/s
+
+running (06.0s), 00/12 VUs, 61 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 00/04 VUs  2s       10.00 iters/s
+measure   [  44% ] 00/08 VUs  4.0s/9s  13.29 iters/s
+
+running (07.0s), 00/12 VUs, 76 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 00/04 VUs  2s       10.00 iters/s
+measure   [  55% ] 00/08 VUs  5.0s/9s  16.63 iters/s
+
+running (08.0s), 00/12 VUs, 94 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 00/04 VUs  2s       10.00 iters/s
+measure   [  67% ] 00/08 VUs  6.0s/9s  19.92 iters/s
+
+running (09.0s), 00/12 VUs, 118 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 00/04 VUs  2s       10.00 iters/s
+measure   [  78% ] 00/08 VUs  7.0s/9s  26.71 iters/s
+
+running (10.0s), 01/12 VUs, 147 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 00/04 VUs  2s       10.00 iters/s
+measure   [  89% ] 01/08 VUs  8.0s/9s  33.37 iters/s
+
+running (11.0s), 00/12 VUs, 184 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 00/04 VUs  2s       10.00 iters/s
+measure   [ 100% ] 00/08 VUs  9.0s/9s  39.92 iters/s
+
+
+  █ THRESHOLDS 
+
+    dropped_iterations{scenario:measure}
+    ✓ 'count>=0' count=0
+
+    http_req_duration{phase:measure,stage:pct_100}
+    ✓ 'p(99)>=0' p(99)=3.54ms
+
+    http_req_duration{phase:measure,stage:pct_25}
+    ✓ 'p(99)>=0' p(99)=3.83ms
+
+    http_req_duration{phase:measure,stage:pct_50}
+    ✓ 'p(99)>=0' p(99)=3.33ms
+
+    http_req_duration{phase:measure}
+    ✓ 'p(99)<60000' p(99)=3.6ms
+
+    http_req_failed{phase:measure,stage:pct_100}
+    ✓ 'rate>=0' rate=0.00%
+
+    http_req_failed{phase:measure,stage:pct_25}
+    ✓ 'rate>=0' rate=0.00%
+
+    http_req_failed{phase:measure,stage:pct_50}
+    ✓ 'rate>=0' rate=0.00%
+
+    http_req_failed{phase:measure}
+    ✓ 'rate>=0' rate=0.00%
+
+    http_reqs{phase:measure,stage:pct_100}
+    ✓ 'count>=0' count=81
+
+    http_reqs{phase:measure,stage:pct_25}
+    ✓ 'count>=0' count=32
+
+    http_reqs{phase:measure,stage:pct_50}
+    ✓ 'count>=0' count=52
+
+    http_reqs{phase:measure}
+    ✓ 'count>=0' count=165
+
+
+  █ TOTAL RESULTS 
+
+    checks_total.......: 185     16.811816/s
+    checks_succeeded...: 100.00% 185 out of 185
+    checks_failed......: 0.00%   0 out of 185
+
+    ✓ status 200 or 429 or 503
+
+    CUSTOM
+    lt_measure_duration_ms..............: min=809.38µs avg=2ms    med=2ms    p(50)=2ms    p(90)=3.17ms p(95)=3.36ms p(99)=3.6ms  max=3.91ms
+    lt_measure_reqs.....................: 165   14.994322/s
+    lt_status_2xx.......................: 165   14.994322/s
+
+    HTTP
+    http_req_duration...................: min=809.38µs avg=1.94ms med=1.89ms p(50)=1.89ms p(90)=3.17ms p(95)=3.39ms p(99)=3.62ms max=3.91ms
+      { expected_response:true }........: min=809.38µs avg=1.94ms med=1.89ms p(50)=1.89ms p(90)=3.17ms p(95)=3.39ms p(99)=3.62ms max=3.91ms
+      { phase:measure,stage:pct_100 }...: min=809.38µs avg=2.08ms med=2.1ms  p(50)=2.1ms  p(90)=3.14ms p(95)=3.2ms  p(99)=3.54ms max=3.58ms
+      { phase:measure,stage:pct_25 }....: min=964.33µs avg=1.95ms med=1.43ms p(50)=1.43ms p(90)=3.43ms p(95)=3.54ms p(99)=3.83ms max=3.91ms
+      { phase:measure,stage:pct_50 }....: min=931.43µs avg=1.93ms med=1.83ms p(50)=1.83ms p(90)=3.03ms p(95)=3.21ms p(99)=3.33ms max=3.37ms
+      { phase:measure }.................: min=809.38µs avg=2ms    med=2ms    p(50)=2ms    p(90)=3.17ms p(95)=3.36ms p(99)=3.6ms  max=3.91ms
+    http_req_failed.....................: 0.00% 0 out of 185
+      { phase:measure,stage:pct_100 }...: 0.00% 0 out of 81
+      { phase:measure,stage:pct_25 }....: 0.00% 0 out of 32
+      { phase:measure,stage:pct_50 }....: 0.00% 0 out of 52
+      { phase:measure }.................: 0.00% 0 out of 165
+    http_reqs...........................: 185   16.811816/s
+      { phase:measure,stage:pct_100 }...: 81    7.360849/s
+      { phase:measure,stage:pct_25 }....: 32    2.90799/s
+      { phase:measure,stage:pct_50 }....: 52    4.725483/s
+      { phase:measure }.................: 165   14.994322/s
+
+    EXECUTION
+    dropped_iterations..................: 0     0/s
+      { scenario:measure }..............: 0     0/s
+    iteration_duration..................: min=1ms      avg=2.32ms med=2.3ms  p(50)=2.3ms  p(90)=3.6ms  p(95)=3.9ms  p(99)=4.33ms max=5.28ms
+    iterations..........................: 185   16.811816/s
+    vus.................................: 0     min=0        max=1 
+    vus_max.............................: 12    min=12       max=12
+
+    NETWORK
+    data_received.......................: 92 kB 8.3 kB/s
+    data_sent...........................: 17 kB 1.5 kB/s
+
+
+
+
+running (11.0s), 00/12 VUs, 185 complete and 0 interrupted iterations
+warmup  ✓ [ 100% ] 00/04 VUs  2s  10.00 iters/s
+measure ✓ [ 100% ] 00/08 VUs  9s  39.92 iters/s

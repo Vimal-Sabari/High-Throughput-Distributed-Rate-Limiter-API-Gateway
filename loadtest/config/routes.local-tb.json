@@ -1,0 +1,37 @@
+{
+  "pools": [
+    {
+      "name": "backend",
+      "instances": [
+        { "url": "http://mockbackend:9000" }
+      ],
+      "health_check": {
+        "enabled": true,
+        "path": "/healthz",
+        "interval": "2s",
+        "timeout": "1s",
+        "unhealthy_threshold": 2,
+        "healthy_threshold": 1
+      },
+      "circuit_breaker": { "enabled": false },
+      "retry": { "enabled": false }
+    }
+  ],
+  "policies": [
+    {
+      "id": "nonbinding_local_tb",
+      "algorithm": "token_bucket",
+      "limit": 1000000,
+      "per": "1s",
+      "burst": 1000000
+    }
+  ],
+  "routes": [
+    {
+      "id": "load-local-tb",
+      "path_prefix": "/load",
+      "pool": "backend",
+      "policy": "nonbinding_local_tb"
+    }
+  ]
+}

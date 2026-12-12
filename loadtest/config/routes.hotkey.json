@@ -1,0 +1,88 @@
+{
+  "pools": [
+    {
+      "name": "backend",
+      "instances": [
+        { "url": "http://mockbackend:9000" }
+      ],
+      "health_check": {
+        "enabled": true,
+        "path": "/healthz",
+        "interval": "2s",
+        "timeout": "1s",
+        "unhealthy_threshold": 2,
+        "healthy_threshold": 1
+      },
+      "circuit_breaker": { "enabled": true },
+      "retry": { "enabled": false }
+    }
+  ],
+  "policies": [
+    {
+      "id": "s2_tb",
+      "algorithm": "token_bucket",
+      "limit": 200,
+      "per": "1s",
+      "burst": 100,
+      "failure_mode": "fail_closed"
+    },
+    {
+      "id": "s2_swl",
+      "algorithm": "sliding_window",
+      "limit": 200,
+      "window": "1s",
+      "failure_mode": "fail_closed"
+    },
+    {
+      "id": "s6_tb_nonbinding",
+      "algorithm": "token_bucket",
+      "limit": 1000000,
+      "per": "1s",
+      "burst": 1000000,
+      "failure_mode": "fail_closed"
+    },
+    {
+      "id": "s6_swl_nonbinding",
+      "algorithm": "sliding_window",
+      "limit": 50000,
+      "window": "1s",
+      "failure_mode": "fail_closed"
+    }
+  ],
+  "api_keys": [
+    {
+      "key_sha256": "526a9be9e3a2a103b9d3902b8b513ed0ca28d233b8f096460444e994d0f739fa",
+      "policy": "s2_tb",
+      "label": "loadtest-hotkey"
+    },
+    {
+      "key_sha256": "ceaaff0bdeb2a6c9e0e0b1a433c80557912c0984fd39189f9a2171ea0b4957f4",
+      "policy": "s2_swl",
+      "label": "loadtest-hotkey-swl"
+    },
+    {
+      "key_sha256": "1bbf0b0d3c49fd9280d488c81d942be5966df92ab7360cb323cf855cc89d91c7",
+      "policy": "s6_tb_nonbinding",
+      "label": "loadtest-unlim"
+    },
+    {
+      "key_sha256": "b24f0425c97193b69951d00698b08ee15a2ae4ef1536c8106abfed3642a5abc6",
+      "policy": "s6_swl_nonbinding",
+      "label": "loadtest-unlim-swl"
+    }
+  ],
+  "routes": [
+    {
+      "id": "load-hotkey-swl",
+      "path_prefix": "/load/swl",
+      "pool": "backend",
+      "policy": "s6_swl_nonbinding"
+    },
+    {
+      "id": "load-hotkey-tb",
+      "path_prefix": "/load",
+      "pool": "backend",
+      "policy": "s6_tb_nonbinding"
+    }
+  ]
+}

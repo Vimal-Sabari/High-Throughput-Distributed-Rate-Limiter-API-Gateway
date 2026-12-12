@@ -1,0 +1,17 @@
+timestamp_utc,self_sample_ms,container,cpu_pct,mem_usage,mem_pct,net_io,block_io,pids
+2026-12-06T14:58:13Z,2339,gateway-dev-redis,2.75%,3.984MiB / 512MiB,0.78%,176kB / 109kB,0B / 0B,6
+2026-12-06T14:58:13Z,2339,compose-mockbackend-1,2.66%,6.41MiB / 512MiB,1.25%,329kB / 492kB,0B / 0B,8
+2026-12-06T14:58:13Z,2339,compose-gateway-1-1,4.08%,7.645MiB / 512MiB,1.49%,454kB / 704kB,0B / 0B,7
+2026-12-06T14:58:13Z,2339,compose-gateway-2-1,0.03%,5.766MiB / 512MiB,1.13%,11.2kB / 17kB,0B / 0B,8
+2026-12-06T14:58:13Z,2339,compose-gateway-3-1,1.73%,6.098MiB / 512MiB,1.19%,11.9kB / 20.7kB,0B / 0B,8
+2026-12-06T14:58:13Z,2339,gateway-obs-prometheus,0.00%,26.52MiB / 1GiB,2.59%,53.4kB / 6.97kB,0B / 32.8kB,18
+2026-12-06T14:58:13Z,2339,gateway-obs-redis-exporter,0.00%,8.375MiB / 128MiB,6.54%,54.5kB / 22.1kB,0B / 0B,11
+2026-12-06T14:58:13Z,2339,gateway-loadtest-k6,3.85%,12.3MiB / 1GiB,1.20%,46.5kB / 19kB,0B / 0B,8
+2026-12-06T14:58:17Z,2113,gateway-dev-redis,2.85%,4.703MiB / 512MiB,0.92%,197kB / 115kB,0B / 0B,6
+2026-12-06T14:58:17Z,2113,compose-mockbackend-1,0.82%,6.449MiB / 512MiB,1.26%,355kB / 521kB,0B / 0B,8
+2026-12-06T14:58:17Z,2113,compose-gateway-1-1,2.19%,8.402MiB / 512MiB,1.64%,503kB / 788kB,0B / 0B,7
+2026-12-06T14:58:17Z,2113,compose-gateway-2-1,0.00%,5.961MiB / 512MiB,1.16%,11.9kB / 20.9kB,0B / 0B,8
+2026-12-06T14:58:17Z,2113,compose-gateway-3-1,0.06%,5.902MiB / 512MiB,1.15%,12.3kB / 21.1kB,0B / 0B,8
+2026-12-06T14:58:17Z,2113,gateway-obs-prometheus,0.00%,26.54MiB / 1GiB,2.59%,57.1kB / 7.39kB,0B / 32.8kB,18
+2026-12-06T14:58:17Z,2113,gateway-obs-redis-exporter,0.00%,8.375MiB / 128MiB,6.54%,54.5kB / 22.1kB,0B / 0B,11
+2026-12-06T14:58:17Z,2113,gateway-loadtest-k6,2.04%,12.59MiB / 1GiB,1.23%,94.2kB / 38kB,0B / 0B,8

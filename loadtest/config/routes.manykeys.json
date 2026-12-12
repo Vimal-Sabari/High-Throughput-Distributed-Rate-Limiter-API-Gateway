@@ -1,0 +1,51 @@
+{
+  "pools": [
+    {
+      "name": "backend",
+      "instances": [
+        { "url": "http://mockbackend:9000" }
+      ],
+      "health_check": {
+        "enabled": true,
+        "path": "/healthz",
+        "interval": "2s",
+        "timeout": "1s",
+        "unhealthy_threshold": 2,
+        "healthy_threshold": 1
+      },
+      "circuit_breaker": { "enabled": true },
+      "retry": { "enabled": false }
+    }
+  ],
+  "policies": [
+    {
+      "id": "s6_tb_nonbinding",
+      "algorithm": "token_bucket",
+      "limit": 1000000,
+      "per": "1s",
+      "burst": 1000000,
+      "failure_mode": "fail_closed"
+    },
+    {
+      "id": "s6_swl_nonbinding",
+      "algorithm": "sliding_window",
+      "limit": 100000,
+      "window": "1s",
+      "failure_mode": "fail_closed"
+    }
+  ],
+  "routes": [
+    {
+      "id": "load-manykeys-swl",
+      "path_prefix": "/load/swl",
+      "pool": "backend",
+      "policy": "s6_swl_nonbinding"
+    },
+    {
+      "id": "load-manykeys-tb",
+      "path_prefix": "/load",
+      "pool": "backend",
+      "policy": "s6_tb_nonbinding"
+    }
+  ]
+}

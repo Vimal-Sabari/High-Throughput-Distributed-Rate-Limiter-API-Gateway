@@ -1,0 +1,9 @@
+timestamp_utc,self_sample_ms,container,cpu_pct,mem_usage,mem_pct,net_io,block_io,pids
+2026-12-06T15:00:18Z,1839,gateway-dev-redis,3.18%,4.352MiB / 512MiB,0.85%,871kB / 481kB,0B / 0B,6
+2026-12-06T15:00:18Z,1839,compose-mockbackend-1,4.06%,7.078MiB / 512MiB,1.38%,1.17MB / 1.51MB,0B / 0B,8
+2026-12-06T15:00:18Z,1839,compose-gateway-1-1,13.89%,8.523MiB / 512MiB,1.66%,857kB / 1.29MB,0B / 0B,8
+2026-12-06T15:00:18Z,1839,compose-gateway-2-1,0.00%,4.027MiB / 512MiB,0.79%,5.5kB / 11.9kB,0B / 0B,7
+2026-12-06T15:00:18Z,1839,compose-gateway-3-1,1.97%,3.555MiB / 512MiB,0.69%,5.3kB / 8.35kB,0B / 0B,7
+2026-12-06T15:00:18Z,1839,gateway-obs-prometheus,0.06%,32.15MiB / 1GiB,3.14%,211kB / 24.7kB,0B / 193kB,21
+2026-12-06T15:00:18Z,1839,gateway-obs-redis-exporter,0.00%,9.137MiB / 128MiB,7.14%,202kB / 83.7kB,0B / 0B,12
+2026-12-06T15:00:18Z,1839,gateway-loadtest-k6,15.46%,21.34MiB / 1GiB,2.08%,642kB / 301kB,0B / 0B,8

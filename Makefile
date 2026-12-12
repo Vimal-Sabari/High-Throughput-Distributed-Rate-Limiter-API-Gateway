@@ -1,10 +1,11 @@
-.PHONY: build test race vet fmt run run-backend tidy redis-up redis-down test-redis compose-up compose-down quotacheck-compose obs-up obs-down dashcheck-static dashcheck-live bench-tools bench bench-save bench-compare
+.PHONY: build test race vet fmt run run-backend tidy redis-up redis-down test-redis compose-up compose-down quotacheck-compose obs-up obs-down dashcheck-static dashcheck-live bench-tools bench bench-save bench-compare loadtest-up loadtest-down loadtest-smoke loadtest-calibrate loadtest-run loadtest-report
 
 BINARY := bin/gateway
 MOCK_BINARY := bin/mockbackend
 HASHKEY_BINARY := bin/hashkey
 QUOTACHECK_BINARY := bin/quotacheck
 DASHCHECK_BINARY := bin/dashcheck
+BENCHREPORT_BINARY := bin/benchreport
 
 build:
 	go build -o $(BINARY) ./cmd/gateway
@@ -12,6 +13,7 @@ build:
 	go build -o $(HASHKEY_BINARY) ./cmd/hashkey
 	go build -o $(QUOTACHECK_BINARY) ./cmd/quotacheck
 	go build -o $(DASHCHECK_BINARY) ./cmd/dashcheck
+	go build -o $(BENCHREPORT_BINARY) ./cmd/benchreport
 
 test:
 	go test -count=1 ./...
@@ -85,3 +87,21 @@ bench-save:
 
 bench-compare:
 	benchstat docs/perf/baseline/bench.txt docs/perf/after.txt
+
+loadtest-up:
+	GRAFANA_ADMIN_PASSWORD=$${GRAFANA_ADMIN_PASSWORD:-changeme-dev-only} docker compose -f deployments/compose/docker-compose.yml -f deployments/compose/docker-compose.observability.yml -f deployments/compose/docker-compose.loadtest.yml up -d --build --wait
+
+loadtest-down:
+	GRAFANA_ADMIN_PASSWORD=$${GRAFANA_ADMIN_PASSWORD:-changeme-dev-only} docker compose -f deployments/compose/docker-compose.yml -f deployments/compose/docker-compose.observability.yml -f deployments/compose/docker-compose.loadtest.yml --profile k6 down
+
+loadtest-smoke:
+	./scripts/loadtest/smoke.sh
+
+loadtest-calibrate:
+	./scripts/loadtest/calibrate.sh
+
+loadtest-run:
+	./scripts/loadtest/run_matrix.sh
+
+loadtest-report:
+	go run ./cmd/benchreport -runs-dir docs/perf/loadtest -update-benchmarks docs/BENCHMARKS.md

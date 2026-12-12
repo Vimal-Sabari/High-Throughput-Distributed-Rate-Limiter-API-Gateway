@@ -1,0 +1,121 @@
+ Container gateway-loadtest-k6 Creating 
+ Container gateway-loadtest-k6 Created 
+
+         /\      Grafana   /‾‾/  
+    /\  /  \     |\  __   /  /   
+   /  \/    \    | |/ /  /   ‾‾\ 
+  /          \   |   (  |  (‾)  |
+ / __________ \  |_|\_\  \_____/ 
+
+
+     execution: local
+        script: /loadtest/k6/scenarios/calibrate_backend.js
+        output: -
+
+     scenarios: (100.00%) 1 scenario, 26 max VUs, 13s max duration (incl. graceful stop):
+              * measure: Up to 100.00 iterations/s for 8s over 2 stages (maxVUs: 10-26, gracefulStop: 5s)
+
+
+running (01.0s), 00/10 VUs, 49 complete and 0 interrupted iterations
+measure   [  12% ] 00/10 VUs  1.0s/8s  050.00 iters/s
+
+running (02.0s), 00/10 VUs, 99 complete and 0 interrupted iterations
+measure   [  25% ] 00/10 VUs  2.0s/8s  050.00 iters/s
+
+running (03.0s), 00/10 VUs, 149 complete and 0 interrupted iterations
+measure   [  37% ] 00/10 VUs  3.0s/8s  050.00 iters/s
+
+running (04.0s), 00/10 VUs, 199 complete and 0 interrupted iterations
+measure   [  50% ] 00/10 VUs  4.0s/8s  050.00 iters/s
+
+running (05.0s), 00/10 VUs, 255 complete and 0 interrupted iterations
+measure   [  62% ] 00/10 VUs  5.0s/8s  062.35 iters/s
+
+running (06.0s), 00/10 VUs, 324 complete and 0 interrupted iterations
+measure   [  75% ] 00/10 VUs  6.0s/8s  074.92 iters/s
+
+running (07.0s), 00/10 VUs, 405 complete and 0 interrupted iterations
+measure   [  87% ] 00/10 VUs  7.0s/8s  087.39 iters/s
+
+running (08.0s), 00/10 VUs, 499 complete and 0 interrupted iterations
+measure   [ 100% ] 00/10 VUs  8.0s/8s  099.94 iters/s
+
+
+  █ THRESHOLDS 
+
+    dropped_iterations{scenario:measure}
+    ✓ 'count>=0' count=0
+
+    http_req_duration{phase:measure,stage:s1}
+    ✓ 'p(99)>=0' p(99)=1.39ms
+
+    http_req_duration{phase:measure,stage:s2}
+    ✓ 'p(99)>=0' p(99)=1.23ms
+
+    http_req_duration{phase:measure}
+    ✓ 'p(99)<60000' p(99)=1.31ms
+
+    http_req_failed{phase:measure,stage:s1}
+    ✓ 'rate>=0' rate=0.00%
+
+    http_req_failed{phase:measure,stage:s2}
+    ✓ 'rate>=0' rate=0.00%
+
+    http_req_failed{phase:measure}
+    ✓ 'rate>=0' rate=0.00%
+
+    http_reqs{phase:measure,stage:s1}
+    ✓ 'count>=0' count=208
+
+    http_reqs{phase:measure,stage:s2}
+    ✓ 'count>=0' count=291
+
+    http_reqs{phase:measure}
+    ✓ 'count>=0' count=499
+
+
+  █ TOTAL RESULTS 
+
+    checks_total.......: 499     62.366857/s
+    checks_succeeded...: 100.00% 499 out of 499
+    checks_failed......: 0.00%   0 out of 499
+
+    ✓ status is 200
+
+    CUSTOM
+    lt_measure_duration_ms.........: min=209.18µs avg=563.63µs med=487.05µs p(50)=487.05µs p(90)=939.88µs p(95)=1.09ms   p(99)=1.31ms max=1.6ms 
+    lt_measure_reqs................: 499    62.366857/s
+    lt_status_2xx..................: 499    62.366857/s
+
+    HTTP
+    http_req_duration..............: min=209.18µs avg=563.63µs med=487.05µs p(50)=487.05µs p(90)=939.88µs p(95)=1.09ms   p(99)=1.31ms max=1.6ms 
+      { expected_response:true }...: min=209.18µs avg=563.63µs med=487.05µs p(50)=487.05µs p(90)=939.88µs p(95)=1.09ms   p(99)=1.31ms max=1.6ms 
+      { phase:measure,stage:s1 }...: min=268.73µs avg=613.15µs med=557.04µs p(50)=557.04µs p(90)=1.01ms   p(95)=1.15ms   p(99)=1.39ms max=1.6ms 
+      { phase:measure,stage:s2 }...: min=209.18µs avg=528.23µs med=452.78µs p(50)=452.78µs p(90)=887.41µs p(95)=979.88µs p(99)=1.23ms max=1.32ms
+      { phase:measure }............: min=209.18µs avg=563.63µs med=487.05µs p(50)=487.05µs p(90)=939.88µs p(95)=1.09ms   p(99)=1.31ms max=1.6ms 
+    http_req_failed................: 0.00%  0 out of 499
+      { phase:measure,stage:s1 }...: 0.00%  0 out of 208
+      { phase:measure,stage:s2 }...: 0.00%  0 out of 291
+      { phase:measure }............: 0.00%  0 out of 499
+    http_reqs......................: 499    62.366857/s
+      { phase:measure,stage:s1 }...: 208    25.996606/s
+      { phase:measure,stage:s2 }...: 291    36.370251/s
+      { phase:measure }............: 499    62.366857/s
+
+    EXECUTION
+    dropped_iterations.............: 0      0/s
+      { scenario:measure }.........: 0      0/s
+    iteration_duration.............: min=292.03µs avg=813.3µs  med=692.75µs p(50)=692.75µs p(90)=1.3ms    p(95)=1.56ms   p(99)=2.06ms max=3.53ms
+    iterations.....................: 499    62.366857/s
+    vus............................: 0      min=0        max=0 
+    vus_max........................: 10     min=10       max=10
+
+    NETWORK
+    data_received..................: 186 kB 23 kB/s
+    data_sent......................: 47 kB  5.9 kB/s
+
+
+
+
+running (08.0s), 00/10 VUs, 499 complete and 0 interrupted iterations
+measure ✓ [ 100% ] 00/10 VUs  8s  099.94 iters/s

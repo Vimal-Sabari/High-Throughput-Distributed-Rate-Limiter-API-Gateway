@@ -1,0 +1,25 @@
+timestamp_utc,self_sample_ms,container,cpu_pct,mem_usage,mem_pct,net_io,block_io,pids
+2026-12-06T14:58:36Z,2373,gateway-dev-redis,1.10%,4.238MiB / 512MiB,0.83%,228kB / 142kB,0B / 0B,6
+2026-12-06T14:58:36Z,2373,compose-mockbackend-1,0.45%,6.832MiB / 512MiB,1.33%,396kB / 565kB,0B / 0B,8
+2026-12-06T14:58:36Z,2373,compose-gateway-1-1,4.04%,7.57MiB / 512MiB,1.48%,574kB / 907kB,0B / 0B,7
+2026-12-06T14:58:36Z,2373,compose-gateway-2-1,1.85%,7.121MiB / 512MiB,1.39%,15.1kB / 27.3kB,0B / 0B,8
+2026-12-06T14:58:36Z,2373,compose-gateway-3-1,0.05%,6.09MiB / 512MiB,1.19%,15.3kB / 27.3kB,0B / 0B,8
+2026-12-06T14:58:36Z,2373,gateway-obs-prometheus,0.07%,28.2MiB / 1GiB,2.75%,79.9kB / 10.1kB,0B / 53.2kB,18
+2026-12-06T14:58:36Z,2373,gateway-obs-redis-exporter,0.00%,8.488MiB / 128MiB,6.63%,72.6kB / 29.6kB,0B / 0B,11
+2026-12-06T14:58:36Z,2373,gateway-loadtest-k6,2.82%,14.42MiB / 1GiB,1.41%,29.6kB / 12.6kB,0B / 0B,9
+2026-12-06T14:58:39Z,2257,gateway-dev-redis,3.16%,4.293MiB / 512MiB,0.84%,247kB / 164kB,0B / 0B,6
+2026-12-06T14:58:39Z,2257,compose-mockbackend-1,3.11%,6.875MiB / 512MiB,1.34%,418kB / 589kB,0B / 0B,8
+2026-12-06T14:58:39Z,2257,compose-gateway-1-1,3.50%,8.465MiB / 512MiB,1.65%,614kB / 980kB,0B / 0B,7
+2026-12-06T14:58:39Z,2257,compose-gateway-2-1,1.81%,7.094MiB / 512MiB,1.39%,15.3kB / 27.5kB,0B / 0B,8
+2026-12-06T14:58:39Z,2257,compose-gateway-3-1,1.88%,6.418MiB / 512MiB,1.25%,16.2kB / 31.4kB,0B / 0B,8
+2026-12-06T14:58:39Z,2257,gateway-obs-prometheus,0.28%,28.22MiB / 1GiB,2.76%,91.1kB / 11.1kB,0B / 53.2kB,18
+2026-12-06T14:58:39Z,2257,gateway-obs-redis-exporter,1.51%,8.082MiB / 128MiB,6.31%,90.6kB / 37.3kB,0B / 0B,11
+2026-12-06T14:58:39Z,2257,gateway-loadtest-k6,3.35%,14.76MiB / 1GiB,1.44%,59.4kB / 24.5kB,0B / 0B,9
+2026-12-06T14:58:43Z,2333,gateway-dev-redis,2.87%,4.441MiB / 512MiB,0.87%,270kB / 171kB,0B / 0B,6
+2026-12-06T14:58:43Z,2333,compose-mockbackend-1,0.71%,6.625MiB / 512MiB,1.29%,447kB / 628kB,0B / 0B,8
+2026-12-06T14:58:43Z,2333,compose-gateway-1-1,1.89%,8.066MiB / 512MiB,1.58%,680kB / 1.08MB,0B / 0B,7
+2026-12-06T14:58:43Z,2333,compose-gateway-2-1,0.05%,7.074MiB / 512MiB,1.38%,15.9kB / 28.2kB,0B / 0B,8
+2026-12-06T14:58:43Z,2333,compose-gateway-3-1,0.11%,6.668MiB / 512MiB,1.30%,16.6kB / 31.9kB,0B / 0B,8
+2026-12-06T14:58:43Z,2333,gateway-obs-prometheus,0.09%,28.24MiB / 1GiB,2.76%,91.1kB / 11.1kB,0B / 65.5kB,18
+2026-12-06T14:58:43Z,2333,gateway-obs-redis-exporter,0.00%,8.07MiB / 128MiB,6.30%,90.6kB / 37.3kB,0B / 0B,11
+2026-12-06T14:58:43Z,2333,gateway-loadtest-k6,5.53%,15.17MiB / 1GiB,1.48%,102kB / 41.3kB,0B / 0B,9

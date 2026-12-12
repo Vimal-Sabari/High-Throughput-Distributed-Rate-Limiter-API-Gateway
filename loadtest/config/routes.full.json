@@ -1,0 +1,50 @@
+{
+  "pools": [
+    {
+      "name": "backend",
+      "instances": [
+        { "url": "http://mockbackend:9000" }
+      ],
+      "health_check": {
+        "enabled": true,
+        "path": "/healthz",
+        "interval": "2s",
+        "timeout": "1s",
+        "unhealthy_threshold": 2,
+        "healthy_threshold": 1
+      },
+      "circuit_breaker": {
+        "enabled": true
+      },
+      "retry": {
+        "enabled": true,
+        "max_attempts": 2
+      }
+    }
+  ],
+  "policies": [
+    {
+      "id": "nonbinding_full_tb",
+      "algorithm": "token_bucket",
+      "limit": 1000000,
+      "per": "1s",
+      "burst": 1000000,
+      "failure_mode": "fail_closed"
+    }
+  ],
+  "api_keys": [
+    {
+      "key_sha256": "1bbf0b0d3c49fd9280d488c81d942be5966df92ab7360cb323cf855cc89d91c7",
+      "policy": "nonbinding_full_tb",
+      "label": "loadtest-unlim"
+    }
+  ],
+  "routes": [
+    {
+      "id": "load-full",
+      "path_prefix": "/load",
+      "pool": "backend",
+      "policy": "nonbinding_full_tb"
+    }
+  ]
+}
