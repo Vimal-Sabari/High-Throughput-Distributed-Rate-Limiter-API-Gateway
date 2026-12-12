@@ -146,7 +146,8 @@ run_one "s2-3gw-swl" SCENARIO="enforcement.js" SCENARIO_NAME="s2_enforcement" VA
   MEASURE_DURATION="20s" WARMUP_SEC=0 REPLICAS=3
 
 # Negative Control 2: 3 replicas running with local backend -> fails global bound check (~3x quota).
-export LT_LIMITER_BACKEND="local" LT_REDIS_REQUIRE="false"
+# Cap local limiter key table to 500 for this single-key test so routes.hotkey.json's 50k SWL route fits within the 512 MiB local SWL worst-case guard.
+export LT_LIMITER_BACKEND="local" LT_REDIS_REQUIRE="false" LT_LIMITER_MAX_KEYS="500"
 docker compose "${COMPOSE_FILES[@]}" up -d --wait --force-recreate gateway-1 gateway-2 gateway-3
 run_one "s2-3gw-local-negctrl" SCENARIO="enforcement.js" SCENARIO_NAME="s2_enforcement" VARIANT="3gw-local-negctrl" ARM="gateway" \
   TARGETS="http://gateway-1:8080,http://gateway-2:8080,http://gateway-3:8080" ALGO="tb" LT_ALGO="token_bucket" RATE=800 \
@@ -155,7 +156,7 @@ run_one "s2-3gw-local-negctrl" SCENARIO="enforcement.js" SCENARIO_NAME="s2_enfor
 # ==============================================================================
 # S3 Stress Ramp + Negative Control 1 (deliberately saturated backend cpus=0.25)
 # ==============================================================================
-export LT_ROUTES_FILE="../../loadtest/config/routes.full.json" LT_LIMITER_BACKEND="redis" LT_REDIS_REQUIRE="true"
+export LT_ROUTES_FILE="../../loadtest/config/routes.full.json" LT_LIMITER_BACKEND="redis" LT_REDIS_REQUIRE="true" LT_LIMITER_MAX_KEYS="100000"
 docker compose "${COMPOSE_FILES[@]}" up -d --wait --force-recreate mockbackend gateway-1 prometheus redis_exporter
 docker compose "${COMPOSE_FILES[@]}" stop gateway-2 gateway-3 >/dev/null 2>&1 || true
 
