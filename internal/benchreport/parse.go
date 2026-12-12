@@ -179,17 +179,18 @@ func parseK6Summary(data []byte, art *RunArtifact) error {
 		if c, ok2 := rawFloat(m, "count"); ok2 && art.Statuses.Attempted == 0 {
 			art.Statuses.Attempted = int64(math.Round(c))
 		}
+	}
+	// k6 divides metric rate fields in summary-export by the entire test duration (warmup + measure).
+	// Derive true measurement-window AchievedRPS directly from measure count / measure duration first.
+	if art.MeasureDuration > 0 && art.Statuses.Attempted > 0 {
+		art.AchievedRPS = float64(art.Statuses.Attempted) / art.MeasureDuration.Seconds()
+	} else if m, ok := doc.Metrics["http_reqs{phase:measure}"]; ok {
 		if r, ok2 := rawFloat(m, "rate"); ok2 {
 			art.AchievedRPS = r
 		}
-	}
-	if art.AchievedRPS == 0 && art.MeasureDuration > 0 && art.Statuses.Attempted > 0 {
-		art.AchievedRPS = float64(art.Statuses.Attempted) / art.MeasureDuration.Seconds()
-	} else if art.AchievedRPS == 0 {
-		if m, ok := doc.Metrics["http_reqs"]; ok {
-			if r, ok2 := rawFloat(m, "rate"); ok2 {
-				art.AchievedRPS = r
-			}
+	} else if m, ok := doc.Metrics["http_reqs"]; ok {
+		if r, ok2 := rawFloat(m, "rate"); ok2 {
+			art.AchievedRPS = r
 		}
 	}
 

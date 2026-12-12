@@ -63,13 +63,13 @@ run_interleaved_ab() {
   local p99_hint="$7"
 
   for rep in $(seq 1 "$reps"); do
-    run_one "s1-${variant}-${delay}-r${rep}-direct" \
+    run_one "s1-${variant}-r${rate}-${delay}-rep${rep}-direct" \
       SCENARIO="overhead.js" SCENARIO_NAME="s1_overhead" VARIANT="${variant}" ARM="direct" \
       TARGET_URL="http://mockbackend:9000" TARGETS="" RATE="$rate" BACKEND_DELAY="$delay" \
       EXPECTED_P99_SEC="$p99_hint" WARMUP_DURATION="20s" MEASURE_DURATION="30s" WARMUP_SEC=20 \
       REPLICAS=0
 
-    run_one "s1-${variant}-${delay}-r${rep}-gateway" \
+    run_one "s1-${variant}-r${rate}-${delay}-rep${rep}-gateway" \
       SCENARIO="overhead.js" SCENARIO_NAME="s1_overhead" VARIANT="${variant}" ARM="gateway" \
       TARGETS="$gw_urls" RATE="$rate" BACKEND_DELAY="$delay" \
       EXPECTED_P99_SEC="$p99_hint" WARMUP_DURATION="20s" MEASURE_DURATION="30s" WARMUP_SEC=20 \

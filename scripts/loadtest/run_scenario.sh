@@ -49,7 +49,7 @@ fi
 
 git_commit="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
 git_dirty="false"
-if [ -n "$(git status --porcelain 2>/dev/null)" ]; then
+if [ -n "$(git status --porcelain -- . ':(exclude)docs/perf/loadtest' 2>/dev/null)" ]; then
   git_dirty="true"
 fi
 go_version="$(go version 2>/dev/null || echo unknown)"
